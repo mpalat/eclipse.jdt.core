@@ -328,7 +328,9 @@ public void testContains6() throws CoreException {
  */
 public void testCreatePkgHandleInDifferentProject() throws CoreException {
 	try {
+		ISchedulingRule root = getWorkspace().getRoot();
 		createJavaProject("P1", new String[] {}, "bin");
+		waitForAutoBuild();
 		IFolder folder = createFolder("/P1/lib/x/y");
 		IJavaProject p2 = createJavaProject("P2", new String[] {}, new String[] {"/P1/lib"}, "");
 		IJavaElement element = JavaCore.create(folder);
@@ -343,18 +345,41 @@ public void testCreatePkgHandleInDifferentProject() throws CoreException {
 				"x.z [in /P1/lib [in P2]]",
 				JavaCore.create(folder2)
 			);
-		p2.getProject().close(null);
+		getWorkspace().run(p2.getProject()::close, root, 0, null);
+		waitForAutoBuild();
 		assertElementEquals(
 			"Unexpected element",
 			"<null>", // closed
 			JavaCore.create(folder2)
 		);
-		p2.getProject().open(null);
+		getWorkspace().run(p2.getProject()::open, root, 0, null);
+		waitForAutoBuild();
 		assertElementEquals(
 				"Unexpected element",
 				"x.z [in /P1/lib [in P2]]", // open again
 				JavaCore.create(folder2)
 			);
+	} finally {
+		deleteProjects(new String[] {"P1", "P2"});
+	}
+}
+
+/*
+ * Ensure that a non-Java-like resource at the root of a classpath entry
+ * defined in a different project resolves to the default package fragment.
+ */
+public void testCreateDefaultPkgHandleInDifferentProject() throws CoreException {
+	try {
+		createJavaProject("P1", new String[] {}, "bin");
+		createFolder("/P1/lib");
+		IFile file = createFile("/P1/lib/readme.txt", "");
+		IJavaProject p2 = createJavaProject("P2", new String[] {}, new String[] {"/P1/lib"}, "");
+		IJavaElement element = JavaModelManager.determineIfOnClasspath(file, p2);
+		assertElementEquals(
+			"Unexpected element",
+			"<default> [in /P1/lib [in P2]]",
+			element
+		);
 	} finally {
 		deleteProjects(new String[] {"P1", "P2"});
 	}

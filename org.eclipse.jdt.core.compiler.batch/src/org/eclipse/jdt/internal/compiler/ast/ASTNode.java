@@ -318,6 +318,7 @@ public abstract class ASTNode implements Location, TypeConstants, TypeIds {
 	// for all reference context entries.
 	public static final int HasFunctionalInterfaceTypes = ASTNode.Bit22;
 
+	public static final Statement [] NO_STATEMENTS = new Statement [0];
 	public static final FieldDeclaration [] NO_FIELD_DECLARATIONS = new FieldDeclaration [0];
 	public static final Argument [] NO_ARGUMENTS = new Argument [0];
 	public static final RecordComponent [] NO_RECORD_COMPONENTS = new RecordComponent [0];
@@ -353,6 +354,12 @@ public abstract class ASTNode implements Location, TypeConstants, TypeIds {
 		if (TypeBinding.notEquals(argumentType, checkedParameterType) && argumentType.needsUncheckedConversion(checkedParameterType)) {
 			scope.problemReporter().unsafeTypeConversion(argument, argumentType, checkedParameterType);
 			return INVOCATION_ARGUMENT_UNCHECKED;
+		}
+		if (argument instanceof ReferenceExpression rExpression && rExpression.binding != null) {
+			TypeBinding returnType = rExpression.binding.returnType;
+			if (returnType.needsUncheckedConversion(rExpression.descriptor.returnType)) {
+    			return INVOCATION_ARGUMENT_UNCHECKED;
+			}
 		}
 		return INVOCATION_ARGUMENT_OK;
 	}
@@ -849,6 +856,10 @@ public abstract class ASTNode implements Location, TypeConstants, TypeIds {
 							// need to fill the instances array
 							for (int j = 0; j < length; j++) {
 								Annotation annot = sourceAnnotations[j];
+								if (annot.recipient == null || annot.resolvedType == null) {
+									annot.recipient = recipient;
+									annot.resolveType(scope);
+								}
 								annotations[j] = annot.getCompilerAnnotation();
 							}
 						}

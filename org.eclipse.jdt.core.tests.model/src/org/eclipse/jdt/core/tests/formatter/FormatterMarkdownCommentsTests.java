@@ -909,4 +909,207 @@ public class FormatterMarkdownCommentsTests extends FormatterCommentsTests {
 		formatSource(input, expected);
 	}
 
+	public void testMarkdownAndClassicJoinLinesWhenJoinLinesInCommentsIsFalse() throws JavaModelException {
+		setComplianceLevel(CompilerOptions.VERSION_23);
+		this.formatterPrefs.join_lines_in_comments = false;
+		this.formatterPrefs.comment_line_length = 1000;
+		String input = """
+				class Test5 {
+					/// Lorem ipsum dolor sit amet, consectetur adipiscing elit.
+					/// Duis sit amet diam nec libero accumsan blandit.
+					/// Quisque non ornare lacus. Suspendisse porta dolor id diam maximus, sed gravida nunc finibus.
+					/// Aenean vulputate, mi non iaculis sagittis, erat nibh gravida elit, eget feugiat purus tortor sed sem.
+					void main() {
+					}
+
+					/**
+					 * Lorem ipsum dolor sit amet, consectetur adipiscing elit.
+					 * Duis sit amet diam nec libero accumsan blandit.
+					 * Quisque non ornare lacus. Suspendisse porta dolor id diam maximus, sed gravida nunc finibus.
+					 * Aenean vulputate, mi non iaculis sagittis, erat nibh gravida elit, eget feugiat purus tortor sed sem.
+					 */
+					void main2() {
+					}
+				}
+				""";
+		String expected = """
+				class Test5 {
+					/// Lorem ipsum dolor sit amet, consectetur adipiscing elit.
+					/// Duis sit amet diam nec libero accumsan blandit.
+					/// Quisque non ornare lacus. Suspendisse porta dolor id diam maximus, sed gravida nunc finibus.
+					/// Aenean vulputate, mi non iaculis sagittis, erat nibh gravida elit, eget feugiat purus tortor sed sem.
+					void main() {
+					}
+
+					/**
+					 * Lorem ipsum dolor sit amet, consectetur adipiscing elit.
+					 * Duis sit amet diam nec libero accumsan blandit.
+					 * Quisque non ornare lacus. Suspendisse porta dolor id diam maximus, sed gravida nunc finibus.
+					 * Aenean vulputate, mi non iaculis sagittis, erat nibh gravida elit, eget feugiat purus tortor sed sem.
+					 */
+					void main2() {
+					}
+				}
+				""";
+		formatSource(input, expected);
+	}
+
+	public void testMarkdownAndClassicJoinLinesWhenJoinLinesInCommentsIsTrue() throws JavaModelException {
+		setComplianceLevel(CompilerOptions.VERSION_23);
+		this.formatterPrefs.join_lines_in_comments = true;
+		this.formatterPrefs.comment_line_length = 1000;
+		String input = """
+				class Test5 {
+					/// Lorem ipsum dolor sit amet, consectetur adipiscing elit.
+					/// Duis sit amet diam nec libero accumsan blandit.
+					/// Quisque non ornare lacus. Suspendisse porta dolor id diam maximus, sed gravida nunc finibus.
+					/// Aenean vulputate, mi non iaculis sagittis, erat nibh gravida elit, eget feugiat purus tortor sed sem.
+					void main() {
+					}
+
+					/**
+					 * Lorem ipsum dolor sit amet, consectetur adipiscing elit.
+					 * Duis sit amet diam nec libero accumsan blandit.
+					 * Quisque non ornare lacus. Suspendisse porta dolor id diam maximus, sed gravida nunc finibus.
+					 * Aenean vulputate, mi non iaculis sagittis, erat nibh gravida elit, eget feugiat purus tortor sed sem.
+					 */
+					void main2() {
+					}
+				}
+				""";
+		String expected = """
+				class Test5 {
+					/// Lorem ipsum dolor sit amet, consectetur adipiscing elit. Duis sit amet diam nec libero accumsan blandit. Quisque non ornare lacus. Suspendisse porta dolor id diam maximus, sed gravida nunc finibus. Aenean vulputate, mi non iaculis sagittis, erat nibh gravida elit, eget feugiat purus tortor sed sem.
+					void main() {
+					}
+
+					/**
+					 * Lorem ipsum dolor sit amet, consectetur adipiscing elit. Duis sit amet diam nec libero accumsan blandit. Quisque non ornare lacus. Suspendisse porta dolor id diam maximus, sed gravida nunc finibus. Aenean vulputate, mi non iaculis sagittis, erat nibh gravida elit, eget feugiat purus tortor sed sem.
+					 */
+					void main2() {
+					}
+				}
+				""";
+		formatSource(input, expected);
+	}
+
+	public void testMarkdownTrailingSlash5656_01() throws JavaModelException {
+		setComplianceLevel(CompilerOptions.VERSION_23);
+		String input = """
+				class Mark {
+					/// see src/ and lib/
+					void foo() {
+					}
+				}
+				""";
+		formatSource(input);
+	}
+
+	public void testMarkdownTrailingSlash5656_02() throws JavaModelException {
+		setComplianceLevel(CompilerOptions.VERSION_23);
+		this.formatterPrefs.comment_line_length = 40;
+		String input = """
+				class Mark {
+					/// The folders under the root, never src/, lib/ or bin/
+					void foo() {
+					}
+				}
+				""";
+		String expected = """
+				class Mark {
+					/// The folders under the root, never
+					/// src/, lib/ or bin/
+					void foo() {
+					}
+				}
+				""";
+		formatSource(input, expected);
+	}
+
+	public void testMarkdownSlashesInFirstLine5656() throws JavaModelException {
+		setComplianceLevel(CompilerOptions.VERSION_23);
+		String input = """
+				class Mark {
+					/// a/ b/ c/.
+					void foo() {
+					}
+				}
+				""";
+		formatSource(input);
+	}
+
+	public void testMarkdownSeparatorLine5656() throws JavaModelException {
+		setComplianceLevel(CompilerOptions.VERSION_23);
+		String input = """
+				class Mark {
+					void foo() {
+					}
+
+					////////////////////////////////
+					// PUBLIC METHODS
+					////////////////////////////////
+
+					void bar() {
+					}
+				}
+				""";
+		formatSource(input);
+	}
+
+	public void testIssue5571() throws Exception {
+		setComplianceLevel(CompilerOptions.VERSION_23);
+		String source = """
+				class Test {
+					/// * XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX */
+					///// XXXXX
+					public void test() {
+					}
+				}
+							""";
+		String expected = """
+				class Test {
+					/// * XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX */
+					/// // XXXXX
+					public void test() {
+					}
+				}
+							""";
+
+		formatSource(source, expected);
+	}
+
+	public void testIssue5571JoinsLines() throws Exception {
+		setComplianceLevel(CompilerOptions.VERSION_23);
+		String source = """
+				class Test {
+					/// heading
+					////text1
+					///// text2
+					////// text3
+					/////// text4
+					//////// text5
+					///////// text6
+					////////// text7
+					/////////// text8
+					//////////// text9
+					///////////// text10
+					public void test() {
+					}
+				}
+							""";
+		// The formatter sees this as markdown block so joins the lines and the slashes
+		// that were
+		// the markdown triple-slashes are removed.
+		String expected = """
+				class Test {
+					/// heading /text1 // text2 /// text3 //// text4 ///// text5 ////// text6
+					/// /////// text7 //////// text8 ///////// text9 ////////// text10
+					public void test() {
+					}
+				}
+							""";
+
+		formatSource(source, expected);
+	}
+
 }

@@ -29,6 +29,7 @@ import java.util.List;
 import junit.framework.Test;
 import junit.framework.TestSuite;
 import org.eclipse.jdt.core.tests.compiler.unicode.*;
+import org.eclipse.jdt.core.tests.compiler.util.ClasspathJarTest;
 import org.eclipse.jdt.core.tests.compiler.util.HashtableOfObjectTest;
 import org.eclipse.jdt.core.tests.compiler.util.JrtUtilTest;
 import org.eclipse.jdt.core.tests.dom.StandAloneASTParserTest;
@@ -131,6 +132,7 @@ public static Test suite() {
 	standardTests.add(NullTypeAnnotationTest.class);
 	standardTests.add(NegativeLambdaExpressionsTest.class);
 	standardTests.add(LambdaExpressionsTest.class);
+	standardTests.add(NestedLambdaInferenceTest.class);
 	standardTests.add(LambdaRegressionTest.class);
 	standardTests.add(SerializableLambdaTest.class);
 	standardTests.add(OverloadResolutionTest8.class);
@@ -146,6 +148,7 @@ public static Test suite() {
 	standardTests.add(ClassFileReaderTest_1_8.class);
 	standardTests.add(RepeatableAnnotationTest.class);
 	standardTests.add(GenericsRegressionTest_1_8.class);
+	standardTests.add(InferenceScalabilityTest.class);
 	standardTests.add(Unicode1_8Test.class);
 	standardTests.add(LambdaShapeTests.class);
 	standardTests.add(StringConcatTest.class);
@@ -259,10 +262,12 @@ public static Test suite() {
 			ImplicitlyDeclaredClassesTest.class,
 		},
 		{ // 26
+			Unicode17Test.class,
+		},
+		{ // 26
 			PreviewFlagTest.class,
 			PrimitiveInPatternsTest.class,
 			PrimitiveInPatternsTestSH.class,
-			Unicode17Test.class,
 		}
 	};
 	assert sinceTests.length == AbstractCompilerTest.NUM_VERSIONS - 1 : "sinceTests should be aligned with NUM_VERSIONS";
@@ -271,6 +276,8 @@ public static Test suite() {
 	all.addTest(new TestSuite(StandAloneASTParserTest.class));
 	all.addTest(new TestSuite(HashtableOfObjectTest.class));
 	all.addTest(new TestSuite(JrtUtilTest.class));
+	all.addTest(new TestSuite(ClasspathJarTest.class));
+	all.addTest(new TestSuite(org.eclipse.jdt.core.tests.compiler.util.UtilTest.class));
 
 	int possibleComplianceLevels = AbstractCompilerTest.getPossibleComplianceLevels();
 

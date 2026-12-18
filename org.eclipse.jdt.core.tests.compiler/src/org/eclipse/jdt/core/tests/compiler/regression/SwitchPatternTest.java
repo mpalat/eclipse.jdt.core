@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2021, 2024 IBM Corporation and others.
+ * Copyright (c) 2021, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License v1.0
  * which accompanies this distribution, and is available at
@@ -12,19 +12,30 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.tests.compiler.regression;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import junit.framework.Test;
 import org.eclipse.jdt.core.tests.compiler.regression.AbstractRegressionTest.JavacTestOptions.Excuse;
 import org.eclipse.jdt.core.util.ClassFileBytesDisassembler;
+import org.eclipse.jdt.internal.compiler.ASTVisitor;
+import org.eclipse.jdt.internal.compiler.CompilationResult;
+import org.eclipse.jdt.internal.compiler.Compiler;
+import org.eclipse.jdt.internal.compiler.ICompilerRequestor;
+import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.SwitchStatement;
+import org.eclipse.jdt.internal.compiler.batch.CompilationUnit;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
+import org.eclipse.jdt.internal.compiler.env.INameEnvironment;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
+import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 
 public class SwitchPatternTest extends AbstractRegressionTest9 {
 
 	static {
 //		TESTS_NUMBERS = new int [] { 40 };
 //		TESTS_RANGE = new int[] { 1, -1 };
-//		TESTS_NAMES = new String[] { "testBug575053_002"};
+//		TESTS_NAMES = new String[] { "testIssue5080_041"};
 	}
 
 	private static String previewLevel = "23";
@@ -97,6 +108,20 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 		runner.customOptions = customOptions;
 		runner.vmArguments = new String[] {};
 		runner.runWarningTest();
+	}
+
+	/**
+	 * From compliance 27 on, the exhaustiveness diagnostics additionally spell out the record
+	 * patterns that are missing, so that the user can just add them. Below 27 the plain message
+	 * is reported.
+	 *
+	 * @param message the base diagnostic, e.g. "A switch expression should have a default case"
+	 * @param missingPatterns the comma separated patterns expected from compliance 27 on
+	 */
+	private String withMissingPatterns(String message, String missingPatterns) {
+		if (this.complianceLevel < ClassFileConstants.JDK27)
+			return message;
+		return message + ", or add the missing case patterns: " + missingPatterns;
 	}
 
 	public void testIssue57_001() {
@@ -2593,12 +2618,7 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 					"}",
 				},
 				"----------\n" +
-				"1. ERROR in X.java (at line 5)\n" +
-				"	switch(o) {\n" +
-				"	       ^\n" +
-				"An enhanced switch statement should be exhaustive; a default label expected\n" +
-				"----------\n" +
-				"2. ERROR in X.java (at line 9)\n" +
+				"1. ERROR in X.java (at line 9)\n" +
 				"	case List<String> s: \n" +
 				"	     ^^^^^^^^^^^^^^\n" +
 				"Type Object cannot be safely cast to List<String>\n" +
@@ -2798,7 +2818,7 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 7)\n" +
 			"	return switch (i) {\n" +
 			"	               ^\n" +
-			"A switch expression should have a default case\n" +
+			withMissingPatterns("A switch expression should have a default case", "C _") + "\n" +
 			"----------\n");
 	}
 	public void testBug575048_01() {
@@ -4174,7 +4194,7 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 				"1. ERROR in X.java (at line 9)\n" +
 				"	return switch (ji) { // Exhaustive!\n" +
 				"	               ^^\n" +
-				"A switch expression should have a default case\n" +
+				withMissingPatterns("A switch expression should have a default case", "F _") + "\n" +
 				"----------\n" +
 				"2. ERROR in X.java (at line 16)\n" +
 				"	Zork();\n" +
@@ -4225,7 +4245,7 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 5)\n" +
 			"	switch (ji) { // non-exhaustive\n" +
 			"	        ^^\n" +
-			"An enhanced switch statement should be exhaustive; a default label expected\n" +
+			withMissingPatterns("An enhanced switch statement should be exhaustive; a default label expected", "C _") + "\n" +
 			"----------\n" +
 			"2. ERROR in X.java (at line 11)\n" +
 			"	Zork();\n" +
@@ -6133,7 +6153,7 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 				"1. ERROR in X.java (at line 10)\n" +
 				"	return switch (i) {\n" +
 				"	               ^\n" +
-				"A switch expression should have a default case\n" +
+				withMissingPatterns("A switch expression should have a default case", "R _") + "\n" +
 				"----------\n" +
 				"2. ERROR in X.java (at line 16)\n" +
 				"	Zork();\n" +
@@ -7868,7 +7888,7 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 				+ "1. ERROR in X.java (at line 9)\n"
 				+ "	System.out.println(switch((I) new J()) {\n"
 				+ "	                          ^^^^^^^^^^^\n"
-				+ "A switch expression should have a default case\n"
+				+ withMissingPatterns("A switch expression should have a default case", "J _") + "\n"
 				+ "----------\n");
 	}
 	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/2503
@@ -7897,7 +7917,7 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 				+ "1. ERROR in X.java (at line 9)\n"
 				+ "	System.out.println(switch((I) new J() {}) {\n"
 				+ "	                          ^^^^^^^^^^^^^^\n"
-				+ "A switch expression should have a default case\n"
+				+ withMissingPatterns("A switch expression should have a default case", "J _") + "\n"
 				+ "----------\n");
 	}
 	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/2503
@@ -7933,7 +7953,7 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 				"1. ERROR in X.java (at line 11)\n" +
 				"	String test = switch(element) {\n" +
 				"	                     ^^^^^^^\n" +
-				"A switch expression should have a default case\n" +
+				withMissingPatterns("A switch expression should have a default case", "Foo _") + "\n" +
 				"----------\n");
 	}
 
@@ -7963,7 +7983,7 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 				+ "1. ERROR in X.java (at line 8)\n"
 				+ "	System.out.println(switch((I) new B()) {\n"
 				+ "	                          ^^^^^^^^^^^\n"
-				+ "A switch expression should have a default case\n"
+				+ withMissingPatterns("A switch expression should have a default case", "B _") + "\n"
 				+ "----------\n");
 	}
 	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/2508
@@ -8704,7 +8724,7 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 				+ "1. ERROR in X.java (at line 10)\n"
 				+ "	return switch (ji) { // Exhaustive!\n"
 				+ "	               ^^\n"
-				+ "A switch expression should have a default case\n"
+				+ withMissingPatterns("A switch expression should have a default case", "S _") + "\n"
 				+ "----------\n");
 	}
 	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3031
@@ -9004,7 +9024,7 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 				"1. ERROR in X.java (at line 44)\n" +
 				"	switch (i) {\n" +
 				"	        ^\n" +
-				"An enhanced switch statement should be exhaustive; a default label expected\n" +
+				withMissingPatterns("An enhanced switch statement should be exhaustive; a default label expected", "K _") + "\n" +
 				"----------\n");
 	}
 
@@ -9484,7 +9504,7 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 				"1. ERROR in X.java (at line 12)\n" +
 				"	switch (r) {\n" +
 				"	        ^\n" +
-				"An enhanced switch statement should be exhaustive; a default label expected\n" +
+				withMissingPatterns("An enhanced switch statement should be exhaustive; a default label expected", "R(C1 _)") + "\n" +
 				"----------\n");
 	}
 
@@ -9669,8 +9689,6 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3559
 	// Boolean switch inconsistency between ECJ and javac
 	public void testIssue3559() throws Exception {
-		if (this.complianceLevel > ClassFileConstants.JDK23) // 21-23 testing is good enough
-			return;
 		runNegativeTest(
 			new String[] {
 				"X.java",
@@ -10070,7 +10088,7 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 				"1. ERROR in ExhaustivenessGap.java (at line 13)\n" +
 				"	return switch (strategy) {\n" +
 				"	               ^^^^^^^^\n" +
-				"A switch expression should have a default case\n" +
+				withMissingPatterns("A switch expression should have a default case", "Absolute(StartPosition _)") + "\n" +
 				"----------\n");
 	}
 
@@ -10141,5 +10159,2377 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 					"""
 				},
 				"-1");
+	}
+
+	// JLS 26 §14.11.1.1 — "P covers T if P rewrites to Q and Q covers T"
+	// Test 001: rewriting two narrower patterns over a sealed hierarchy establishes exhaustiveness
+	public void testIssue5080_001() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						sealed interface Shape permits Circle, Rectangle {}
+						record Circle(double radius) implements Shape {}
+						record Rectangle(double w, double h) implements Shape {}
+
+						static String describe(Shape s) {
+							// Circle and Rectangle together rewrite to cover Shape
+							return switch (s) {
+								case Circle c    -> "circle";
+								case Rectangle r -> "rectangle";
+							};
+						}
+
+						public static void main(String[] args) {
+							System.out.println(describe(new Circle(1.0)));
+							System.out.println(describe(new Rectangle(2.0, 3.0)));
+						}
+					}
+					"""
+				},
+				"circle\nrectangle"); //$NON-NLS-1$
+	}
+
+	// JLS 26 §14.11.1.1 — "P covers T if P rewrites to Q and Q covers T"
+	// Test 002: switch is NOT exhaustive even after rewriting — must produce an error
+	public void testIssue5080_002() {
+		runNegativeTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						sealed interface Shape permits Circle, Rectangle, Triangle {}
+						record Circle(double radius) implements Shape {}
+						record Rectangle(double w, double h) implements Shape {}
+						record Triangle(double base, double height) implements Shape {}
+
+						static String describe(Shape s) {
+							// Triangle is not covered — rewriting Circle+Rectangle cannot cover Shape
+							return switch (s) {
+								case Circle c    -> "circle";
+								case Rectangle r -> "rectangle";
+							};
+						}
+					}
+					"""
+				},
+				"----------\n" + //$NON-NLS-1$
+				"1. ERROR in X.java (at line 9)\n" + //$NON-NLS-1$
+				"	return switch (s) {\n" + //$NON-NLS-1$
+				"	               ^\n" + //$NON-NLS-1$
+				withMissingPatterns("A switch expression should have a default case", "Triangle _") + "\n" + //$NON-NLS-1$
+				"----------\n"); //$NON-NLS-1$
+	}
+
+	// JLS 26 §14.11.1.1 — "P covers T if P rewrites to Q and Q covers T"
+	// Test 003: multi-level sealed hierarchy — rewriting across subtypes covers the root interface
+	public void testIssue5080_003() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						sealed interface Expr permits Num, Add, Mul {}
+						record Num(int value) implements Expr {}
+						record Add(Expr left, Expr right) implements Expr {}
+						record Mul(Expr left, Expr right) implements Expr {}
+
+						static String kind(Expr e) {
+							// Num, Add, Mul together rewrite to cover Expr
+							return switch (e) {
+								case Num n -> "num";
+								case Add a -> "add";
+								case Mul m -> "mul";
+							};
+						}
+
+						public static void main(String[] args) {
+							System.out.println(kind(new Num(1)));
+							System.out.println(kind(new Add(new Num(1), new Num(2))));
+							System.out.println(kind(new Mul(new Num(3), new Num(4))));
+						}
+					}
+					"""
+				},
+				"num\nadd\nmul"); //$NON-NLS-1$
+	}
+
+	// JLS 26 §14.11.1.1 — "P covers T if P rewrites to Q and Q covers T"
+	// Test 004: exhaustive switch over record patterns where the record component is a sealed interface
+	// Box(A), Box(B), Box(C) together rewrite to cover Box because A, B, C cover I
+	public void testIssue5080_004() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						sealed interface I permits A, B, C {}
+						final class A implements I {}
+						final class B implements I {}
+						record C(int j) implements I {}
+						record Box(I i) {}
+
+						int testExhaustiveRecordPatterns(Box b) {
+							return switch (b) { // Exhaustive!
+								case Box(A a) -> 0;
+								case Box(B b2) -> 1;
+								case Box(C c) -> 2;
+							};
+						}
+
+						public static void main(String[] args) {
+							X x = new X();
+							System.out.println(x.testExhaustiveRecordPatterns(new Box(x.new A())));
+							System.out.println(x.testExhaustiveRecordPatterns(new Box(x.new B())));
+							System.out.println(x.testExhaustiveRecordPatterns(new Box(new C(42))));
+						}
+					}
+					"""
+				},
+				"0\n1\n2"); //$NON-NLS-1$
+	}
+
+	// JLS 26 §14.11.1.1 — "RP reduces to rp" rule 1:
+	//   RP covers some type U → rp is a type pattern of type U.
+	// Here {Box(A), Box(B), Box(C)} covers Box (all permits of I covered),
+	// so they reduce to the type pattern `Box b`, making the switch exhaustive over Wrapper.
+	public void testIssue5080_005() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						sealed interface I permits A, B, C {}
+						final class A implements I {}
+						final class B implements I {}
+						final class C implements I {}
+						record Box(I i) {}
+						record Wrapper(Box box) {}
+
+						// {Wrapper(Box(A)), Wrapper(Box(B)), Wrapper(Box(C))} reduce the inner set
+						// to Box b, then to Wrapper w — exhaustive over Wrapper
+						static int eval(Wrapper w) {
+							return switch (w) {
+								case Wrapper(Box(A a)) -> 0;
+								case Wrapper(Box(B b)) -> 1;
+								case Wrapper(Box(C c)) -> 2;
+							};
+						}
+
+						public static void main(String[] args) {
+							X x = new X();
+							System.out.println(eval(new Wrapper(new Box(x.new A()))));
+							System.out.println(eval(new Wrapper(new Box(x.new B()))));
+							System.out.println(eval(new Wrapper(new Box(x.new C()))));
+						}
+					}
+					"""
+				},
+				"0\n1\n2"); //$NON-NLS-1$
+	}
+
+	// JLS 26 §14.11.1.1 — "RP reduces to rp" rule 2 (distinguished component):
+	//   Record patterns with the same erasure R; one component cr reduces while all others are equivalent.
+	// Pair(A, Object) and Pair(B, Object) — cr = first component {A,B} reduces to I (covers I),
+	// second component {Object, Object} is equivalent to Object — reduces to Pair(I, Object).
+	public void testIssue5080_006() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						sealed interface I permits A, B {}
+						final class A implements I {}
+						final class B implements I {}
+						record Pair(I first, Object second) {}
+
+						// {Pair(A,Object), Pair(B,Object)}: cr=first reduces {A,B}→I,
+						// ci=second {Object,Object} equivalent to Object → reduces to Pair(I,Object) → covers Pair
+						static String eval(Pair p) {
+							return switch (p) {
+								case Pair(A a, Object o) -> "A:" + o;
+								case Pair(B b, Object o) -> "B:" + o;
+							};
+						}
+
+						public static void main(String[] args) {
+							X x = new X();
+							System.out.println(eval(new Pair(x.new A(), "x"))); //$NON-NLS-1$
+							System.out.println(eval(new Pair(x.new B(), 42)));
+						}
+					}
+					"""
+				},
+				"A:x\nB:42"); //$NON-NLS-1$
+	}
+
+	// JLS 26 §14.11.1.1 — "EP equivalent to ep" rule 1:
+	//   EP consists of type patterns with the same erasure T → ep is a type pattern of type T.
+	// {Integer i, Integer j} both have erasure Integer → equivalent to Integer k.
+	// Pair(Integer, Integer) and Pair(Integer, Integer) merge both components → covers Pair(int,int).
+	public void testIssue5080_007() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						record IntPair(Integer first, Integer second) {}
+
+						// Both cases have type pattern Integer for each component — equivalent,
+						// so the two patterns reduce to IntPair(Integer,Integer) which covers IntPair.
+						static int sum(IntPair p) {
+							return switch (p) {
+								case IntPair(Integer a, Integer b) -> a + b;
+							};
+						}
+
+						public static void main(String[] args) {
+							System.out.println(sum(new IntPair(3, 4)));
+						}
+					}
+					"""
+				},
+				"7"); //$NON-NLS-1$
+	}
+
+	// JLS 26 §14.11.1.1 — "EP equivalent to ep" rule 2:
+	//   EP consists of record patterns with the same erasure R; every component-set is equivalent to qj.
+	// Two Box(Object) patterns → component sets {Object, Object} each equivalent to Object
+	// → EP equivalent to Box(Object) → single case covers Box.
+	public void testIssue5080_008() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						record Box(Object value) {}
+						record Outer(Box box) {}
+
+						// Outer(Box(Object)) and Outer(Box(Object)) — EP of two identical record
+						// patterns is equivalent to Outer(Box(Object)), which covers Outer.
+						static String eval(Outer o) {
+							return switch (o) {
+								case Outer(Box(Object v)) -> String.valueOf(v);
+							};
+						}
+
+						public static void main(String[] args) {
+							System.out.println(eval(new Outer(new Box("hello")))); //$NON-NLS-1$
+						}
+					}
+					"""
+				},
+				"hello"); //$NON-NLS-1$
+	}
+
+	public void testIssue5080_009() {
+		runNegativeTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						sealed interface I permits A, B {}
+
+						final class A implements I {}
+
+						final class B implements I {}
+
+						record Pair(I first, I second) {}
+
+						static String eval(Pair p) {
+							return switch (p) { //AB missing
+							case Pair(A f, A s) -> "AA";
+							case Pair(B f, I s) -> "BI";
+							};
+						}
+					}
+					"""
+				},
+				"----------\n" + //$NON-NLS-1$
+				"1. ERROR in X.java (at line 11)\n" +
+				"	return switch (p) { //AB missing\n" +
+				"	               ^\n" +
+				withMissingPatterns("A switch expression should have a default case", "Pair(A _, B _)") + "\n" +
+				"----------\n"); //$NON-NLS-1$
+	}
+
+	public void testIssue5080_010() {
+		// deeply-nested record pattern: Box(Pair(A,B)) is not covered -> a default is required
+		runNegativeTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						sealed interface I permits A, B {}
+
+						final class A implements I {}
+
+						final class B implements I {}
+
+						record Pair(I first, I second) {}
+
+						record Box(Pair p) {}
+
+						static String eval(Box b) {
+							return switch (b) { //Box(Pair(A,B)) missing
+							case Box(Pair(A f, A s)) -> "AA";
+							case Box(Pair(B f, I s)) -> "BI";
+							};
+						}
+					}
+					"""
+				},
+				"----------\n" + //$NON-NLS-1$
+				"1. ERROR in X.java (at line 13)\n" +
+				"	return switch (b) { //Box(Pair(A,B)) missing\n" +
+				"	               ^\n" +
+				withMissingPatterns("A switch expression should have a default case", "Box(Pair(A _, B _))") + "\n" +
+				"----------\n"); //$NON-NLS-1$
+	}
+
+	public void testIssue5080_011() {
+		// deeply-nested record pattern that IS exhaustive -> compiles without a default
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						sealed interface I permits A, B {}
+
+						static final class A implements I {}
+
+						static final class B implements I {}
+
+						record Pair(I first, I second) {}
+
+						record Box(Pair p) {}
+
+						static String eval(Box b) {
+							return switch (b) { // exhaustive
+							case Box(Pair(A f, A s)) -> "AA";
+							case Box(Pair(A f, B s)) -> "AB";
+							case Box(Pair(B f, I s)) -> "BI";
+							};
+						}
+
+						public static void main(String[] args) {
+							System.out.println(eval(new Box(new Pair(new A(), new B()))));
+						}
+					}
+					"""
+				},
+				"AB"); //$NON-NLS-1$
+	}
+
+	public void testIssue5080_012() {
+		// deeply-nested generic record pattern that IS exhaustive (same-erasure rule) -> no default needed
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						sealed interface I permits A, B {}
+
+						static final class A implements I {}
+
+						static final class B implements I {}
+
+						record Box<T>(T content) {}
+
+						record Outer<T>(Box<T> box) {}
+
+						static int eval(Outer<I> o) {
+							return switch (o) { // exhaustive
+							case Outer<I>(Box<I>(A a)) -> 0;
+							case Outer<I>(Box<I>(B b)) -> 1;
+							};
+						}
+
+						public static void main(String[] args) {
+							System.out.println(eval(new Outer<I>(new Box<I>(new B()))));
+						}
+					}
+					"""
+				},
+				"1"); //$NON-NLS-1$
+	}
+
+	public void testIssue5080_013() {
+		// A case pattern with an unsafe-cast error must not also trigger a redundant missing-default error.
+		runNegativeTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						sealed interface I permits A, B {}
+
+						static final class A implements I {}
+
+						static final class B implements I {}
+
+						record Pair<T>(T x, T y) {}
+
+						@SuppressWarnings({"rawtypes","unchecked"})
+						static int eval(Pair p) {
+							return switch (p) {
+							case Pair<I>(A x, I y) -> 0;
+							case Pair<I>(B x, I y) -> 1;
+							};
+						}
+					}
+					"""
+				},
+				"----------\n" + //$NON-NLS-1$
+				"1. ERROR in X.java (at line 13)\n" +
+				"	case Pair<I>(A x, I y) -> 0;\n" +
+				"	     ^^^^^^^^^^^^^^^^^\n" +
+				"Type X.Pair cannot be safely cast to X.Pair<X.I>\n" +
+				"----------\n" +
+				"2. ERROR in X.java (at line 14)\n" +
+				"	case Pair<I>(B x, I y) -> 1;\n" +
+				"	     ^^^^^^^^^^^^^^^^^\n" +
+				"Type X.Pair cannot be safely cast to X.Pair<X.I>\n" +
+				"----------\n"); //$NON-NLS-1$
+	}
+
+	public void testIssue5080_014() {
+		// JLS 14.11.1.1: P covers T if P contains a pattern that is unconditional for T.
+		// An exact-type type pattern (I x) is unconditional for the sealed selector I -> exhaustive.
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						sealed interface I permits A, B {}
+
+						static final class A implements I {}
+
+						static final class B implements I {}
+
+						static int eval(I i) {
+							return switch (i) { // 'I x' is unconditional -> no default needed
+							case I x -> 0;
+							};
+						}
+
+						public static void main(String[] args) {
+							System.out.println(eval(new A()));
+						}
+					}
+					"""
+				},
+				"0"); //$NON-NLS-1$
+	}
+
+	public void testIssue5080_015() {
+		// A guarded pattern is NOT unconditional (JLS 14.30.3), so it does not make the switch exhaustive.
+		runNegativeTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						sealed interface I permits A, B {}
+
+						static final class A implements I {}
+
+						static final class B implements I {}
+
+						static int eval(I i) {
+							return switch (i) { // guarded pattern is not unconditional
+							case I x when x.hashCode() > 0 -> 0;
+							};
+						}
+					}
+					"""
+				},
+				"----------\n" + //$NON-NLS-1$
+				"1. ERROR in X.java (at line 9)\n" +
+				"	return switch (i) { // guarded pattern is not unconditional\n" +
+				"	               ^\n" +
+				withMissingPatterns("A switch expression should have a default case", "A _, B _") + "\n" +
+				"----------\n"); //$NON-NLS-1$
+	}
+
+	public void testIssue5080_016() {
+		// JLS 14.11.1.1: P covers T if T is a type variable with upper bound B and P covers B.
+		// Selector is a type variable T bounded by sealed I; A and B cover I -> exhaustive.
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						sealed interface I permits A, B {}
+
+						static final class A implements I {}
+
+						static final class B implements I {}
+
+						static <T extends I> int eval(T x) {
+							return switch (x) { // covers bound I via A, B
+							case A a -> 0;
+							case B b -> 1;
+							};
+						}
+
+						public static void main(String[] args) {
+							System.out.println(eval(new B()));
+						}
+					}
+					"""
+				},
+				"1"); //$NON-NLS-1$
+	}
+
+	public void testIssue5080_017() {
+		// Type variable bounded by sealed I, but the bound is not fully covered (B missing) -> not exhaustive.
+		runNegativeTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						sealed interface I permits A, B {}
+
+						static final class A implements I {}
+
+						static final class B implements I {}
+
+						static <T extends I> int eval(T x) {
+							return switch (x) { // bound I not fully covered (B missing)
+							case A a -> 0;
+							};
+						}
+					}
+					"""
+				},
+				"----------\n" + //$NON-NLS-1$
+				"1. ERROR in X.java (at line 9)\n" +
+				"	return switch (x) { // bound I not fully covered (B missing)\n" +
+				"	               ^\n" +
+				withMissingPatterns("A switch expression should have a default case", "B _") + "\n" +
+				"----------\n"); //$NON-NLS-1$
+	}
+
+	public void testIssue5080_018() {
+		// JLS 14.11.1.1: P covers T if T is an intersection T1&...&Tn and P covers Ti for some i.
+		// Selector is a type variable with bound I & Marker; covering the first member I (via A,B) suffices.
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						interface Marker {}
+						sealed interface I permits A, B {}
+						static final class A implements I, Marker {}
+						static final class B implements I, Marker {}
+						static <T extends I & Marker> int eval(T x) {
+							return switch (x) { // covers first bound I via A, B
+							case A a -> 0;
+							case B b -> 1;
+							};
+						}
+						public static void main(String[] args) {
+							System.out.println(eval(new A()));
+						}
+					}
+					"""
+				},
+				"0"); //$NON-NLS-1$
+	}
+
+	public void testIssue5080_019() {
+		// Intersection Marker & J: covering the SECOND member J (via C,D) is enough for exhaustiveness.
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						interface Marker {}
+						sealed interface J permits C, D {}
+						static final class C implements Marker, J {}
+						static final class D implements Marker, J {}
+						static <T extends Marker & J> int eval(T x) {
+							return switch (x) { // covers SECOND bound J via C, D
+							case C c -> 0;
+							case D d -> 1;
+							};
+						}
+						public static void main(String[] args) {
+							System.out.println(eval(new D()));
+						}
+					}
+					"""
+				},
+				"1"); //$NON-NLS-1$
+	}
+
+	public void testIssue5080_020() {
+		// Intersection I & Marker but no member fully covered (B missing) -> not exhaustive.
+		runNegativeTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						interface Marker {}
+						sealed interface I permits A, B {}
+
+						static final class A implements I, Marker {}
+
+						static final class B implements I, Marker {}
+
+						static <T extends I & Marker> int eval(T x) {
+							return switch (x) { // bound I not fully covered (B missing)
+							case A a -> 0;
+							};
+						}
+					}
+					"""
+				},
+				"----------\n" + //$NON-NLS-1$
+				"1. ERROR in X.java (at line 10)\n" +
+				"	return switch (x) { // bound I not fully covered (B missing)\n" +
+				"	               ^\n" +
+				withMissingPatterns("A switch expression should have a default case", "B _") + "\n" +
+				"----------\n"); //$NON-NLS-1$
+	}
+
+	public void testIssue5080_021() {
+		// JLS 14.11.1.1: P covers an enum type E if P contains all the names of E's enum constants.
+		// A switch expression naming every constant is exhaustive without a default.
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						enum Day { MON, TUE, WED }
+						static int eval(Day d) {
+							return switch (d) { // all enum constants named -> exhaustive, no default
+							case MON -> 0;
+							case TUE -> 1;
+							case WED -> 2;
+							};
+						}
+						public static void main(String[] args) {
+							System.out.println(eval(Day.WED));
+						}
+					}
+					"""
+				},
+				"2"); //$NON-NLS-1$
+	}
+
+	public void testIssue5080_022() {
+		// Enum switch expression missing a constant (WED) is not exhaustive.
+		runNegativeTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						enum Day { MON, TUE, WED }
+
+						static int eval(Day d) {
+							return switch (d) { // WED missing -> not exhaustive
+							case MON -> 0;
+							case TUE -> 1;
+							};
+						}
+					}
+					"""
+				},
+				"----------\n" + //$NON-NLS-1$
+				"1. ERROR in X.java (at line 5)\n" +
+				"	return switch (d) { // WED missing -> not exhaustive\n" +
+				"	               ^\n" +
+				"A Switch expression should cover all possible values\n" +
+				"----------\n"); //$NON-NLS-1$
+	}
+
+	public void testIssue5080_023() {
+		// JLS 14.11.1.1 (sealed rule): a permitted subtype D need not be covered if no type both
+		// names D and is a subtype of T. Here A (I<String>) and C (Sub<String>) are excluded for an
+		// I<Integer> selector, so covering Sub via B makes the switch exhaustive - applied recursively
+		// through the nested abstract sealed subtype Sub.
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						sealed interface I<T> permits A, Sub {}
+						static final class A<T> implements I<String> {}
+						sealed interface Sub<T> extends I<T> permits B, C {}
+						static final class B<T> implements Sub<T> {}
+						static final class C<T> implements Sub<String> {}
+						static int eval(I<Integer> i) {
+							return switch (i) { // A & C excluded by genericity; Sub covered by B
+							case Sub<Integer> b -> 1;
+							};
+						}
+						public static void main(String[] args) {
+							System.out.println(eval(new B<Integer>()));
+						}
+					}
+					"""
+				},
+				"1"); //$NON-NLS-1$
+	}
+
+	public void testIssue5080_024() {
+		// Same shape but A now names I<T>, so A<Integer> IS a subtype of I<Integer> and must be
+		// covered; omitting it makes the switch non-exhaustive.
+		runNegativeTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						sealed interface I<T> permits A, Sub {}
+						static final class A<T> implements I<T> {}
+						sealed interface Sub<T> extends I<T> permits B, C {}
+						static final class B<T> implements Sub<T> {}
+						static final class C<T> implements Sub<String> {}
+						static int eval(I<Integer> i) {
+							return switch (i) { // A<Integer> is possible but not covered
+							case Sub<Integer> b -> 1;
+							};
+						}
+					}
+					"""
+				},
+				"----------\n" + //$NON-NLS-1$
+				"1. ERROR in X.java (at line 8)\n" +
+				"	return switch (i) { // A<Integer> is possible but not covered\n" +
+				"	               ^\n" +
+				withMissingPatterns("A switch expression should have a default case", "A _") + "\n" +
+				"----------\n"); //$NON-NLS-1$
+	}
+
+	public void testIssue5080_025() {
+		// JLS 14.11.1.1 (record rule): a single record pattern p covers R when, for every component
+		// of type U, the corresponding component pattern covers U. Here each component pattern is a
+		// total type pattern (Object) over the sealed component type I -> exhaustive.
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						sealed interface I permits A, B {}
+						static final class A implements I {}
+						static final class B implements I {}
+						record Pair(I x, I y) {}
+						static int eval(Pair p) {
+							return switch (p) { // each component pattern (Object) covers I
+							case Pair(Object a, Object b) -> 0;
+							};
+						}
+						public static void main(String[] args) {
+							System.out.println(eval(new Pair(new A(), new B())));
+						}
+					}
+					"""
+				},
+				"0"); //$NON-NLS-1$
+	}
+
+	public void testIssue5080_026() {
+		// Record with no components ("... of type U, if any ..."): a bare record pattern covers it.
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						record Empty() {}
+						static int eval(Empty e) {
+							return switch (e) { // Empty() covers the component-less record Empty
+							case Empty() -> 7;
+							};
+						}
+						public static void main(String[] args) {
+							System.out.println(eval(new Empty()));
+						}
+					}
+					"""
+				},
+				"7"); //$NON-NLS-1$
+	}
+	public void testIssue5080_027() {
+		if (this.complianceLevel < ClassFileConstants.JDK22) {
+			return; // "_" patterns are only supported in JDK 22 and later
+		}
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					abstract sealed class A1 permits B1, C1 {}
+					final class B1 extends A1 {}
+					final class C1 extends A1 {}
+
+					abstract sealed class A2 permits B2, C2 {}
+					final class B2 extends A2 {}
+					final class C2 extends A2 {}
+
+					abstract sealed class A3 permits B3, C3 {}
+					final class B3 extends A3 {}
+					final class C3 extends A3 {}
+
+					record R(A1 one, A2 two, A3 three) {}
+
+					public class X {
+						int test(R r) {
+							return switch(r) {
+								case R(C1 _, C2 _, B3 _) -> 1;
+								case R(B1 _, C2 _, B3 _) -> 2;
+								case R(B1 _, B2 _, A3 _) -> 3;
+								case R(A1 _, C2 _, C3 _) -> 4;
+								case R(C1 _, B2 _, C3 _) -> 5;
+								case R(C1 _, B2 _, B3 _) -> 6;
+							};
+						}
+
+						public static void main(String[] args) {
+							X x = new X();
+							System.out.println(x.test(new R(new C1(), new C2(), new B3())));
+							System.out.println(x.test(new R(new B1(), new C2(), new B3())));
+							System.out.println(x.test(new R(new B1(), new B2(), new B3())));
+							System.out.println(x.test(new R(new C1(), new C2(), new C3())));
+							System.out.println(x.test(new R(new C1(), new B2(), new C3())));
+							System.out.println(x.test(new R(new C1(), new B2(), new B3())));
+						}
+					}
+				"""
+				},
+				"1\n" +
+				"2\n" +
+				"3\n" +
+				"4\n" +
+				"5\n" +
+				"6");
+	}
+	public void testIssue5080_028() {
+		if (this.complianceLevel < ClassFileConstants.JDK22) {
+			return; // "_" patterns are only supported in JDK 22 and later
+		}
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+						abstract sealed class A permits B, C {}
+						final class B extends A {}
+						final class C extends A {}
+
+						record R(A one, A two, A three) {}
+
+						public class X {
+
+
+							int test(R r) {
+								return switch(r) {
+									case R(C _, C _, B _) -> 1;
+									case R(B _, C _, B _) -> 2;
+									case R(A _, C _, C _) -> 3;
+									case R(C _, B _, C _) -> 4;
+									case R(C _, B _, B _) -> 5;
+									case R(B _, B _, A _) -> 6;
+								};
+							}
+							public static void main(String[] args) {
+								X x = new X();
+								System.out.println(x.test(new R(new C(), new C(), new B())));
+								System.out.println(x.test(new R(new B(), new C(), new B())));
+								System.out.println(x.test(new R(new B(), new C(), new C())));
+								System.out.println(x.test(new R(new C(), new B(), new C())));
+								System.out.println(x.test(new R(new C(), new B(), new B())));
+								System.out.println(x.test(new R(new B(), new B(), new B())));
+							}
+						}
+					"""
+				},
+				"1\n" +
+				"2\n" +
+				"3\n" +
+				"4\n" +
+				"5\n" +
+				"6");
+	}
+
+	public void testIssue5080_029() {
+		if (this.complianceLevel < ClassFileConstants.JDK22) {
+			return; // "_" patterns are only supported in JDK 22 and later
+		}
+		runNegativeTest(
+				new String[] {
+					"X.java",
+					"""
+						abstract sealed class A1 permits B1, C1 {}
+						final class B1 extends A1 {}
+						final class C1 extends A1 {}
+
+						abstract sealed class A2 permits B2, C2 {}
+						final class B2 extends A2 {}
+						final class C2 extends A2 {}
+
+						abstract sealed class A3 permits B3, C3 {}
+						final class B3 extends A3 {}
+						final class C3 extends A3 {}
+
+						record R(A1 one, A2 two, A3 three) {}
+
+						record R2(R r1) {}
+
+						public class X {
+							int test(R2 r) {
+								return switch(r) {
+									case R2(R(C1 _, C2 _, B3 _)) -> 1;
+									case R2(R(B1 _, C2 _, B3 _)) -> 2;
+									case R2(R(B1 _, B2 _, B3 _)) -> 3;
+									case R2(R(A1 _, C2 _, C3 _)) -> 4;
+									case R2(R(C1 _, B2 _, C3 _)) -> 5;
+									case R2(R(C1 _, B2 _, B3 _)) -> 6;
+								};
+							}
+
+							public static void main(String[] args) {
+								X x = new X();
+								System.out.println(x.test(new R2(new R(new C1(), new C2(), new B3()))));
+								System.out.println(x.test(new R2(new R(new B1(), new C2(), new B3()))));
+								System.out.println(x.test(new R2(new R(new B1(), new B2(), new B3()))));
+								System.out.println(x.test(new R2(new R(new C1(), new C2(), new C3()))));
+								System.out.println(x.test(new R2(new R(new C1(), new B2(), new C3()))));
+								System.out.println(x.test(new R2(new R(new C1(), new B2(), new B3()))));
+							}
+						}
+					"""
+				},
+				"----------\n" +
+				"1. ERROR in X.java (at line 19)\n" +
+				"	return switch(r) {\n" +
+				"	              ^\n" +
+				withMissingPatterns("A switch expression should have a default case", "R2(R(B1 _, B2 _, C3 _))") + "\n" +
+				"----------\n");
+	}
+	public void testIssue5080_030() {
+		if (this.complianceLevel < ClassFileConstants.JDK22) {
+			return; // "_" patterns are only supported in JDK 22 and later
+		}
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+						abstract sealed class A1 permits B1, C1 {}
+						final class B1 extends A1 {}
+						final class C1 extends A1 {}
+
+						abstract sealed class A2 permits B2, C2 {}
+						final class B2 extends A2 {}
+						final class C2 extends A2 {}
+
+						abstract sealed class A3 permits B3, C3 {}
+						final class B3 extends A3 {}
+						final class C3 extends A3 {}
+
+						record R(A1 one, A2 two, A3 three) {}
+
+						record R2(R r1) {}
+
+						public class X {
+							int test(R2 r) {
+								return switch(r) {
+									case R2(R(C1 _, C2 _, B3 _)) -> 1;
+									case R2(R(B1 _, C2 _, B3 _)) -> 2;
+									case R2(R(B1 _, B2 _, B3 _)) -> 3;
+									case R2(R(B1 _, B2 _, C3 _)) -> 3;
+									case R2(R(A1 _, C2 _, C3 _)) -> 4;
+									case R2(R(C1 _, B2 _, C3 _)) -> 5;
+									case R2(R(C1 _, B2 _, B3 _)) -> 6;
+								};
+							}
+
+							public static void main(String[] args) {
+								X x = new X();
+								System.out.println(x.test(new R2(new R(new C1(), new C2(), new B3()))));
+								System.out.println(x.test(new R2(new R(new B1(), new C2(), new B3()))));
+								System.out.println(x.test(new R2(new R(new B1(), new B2(), new B3()))));
+								System.out.println(x.test(new R2(new R(new C1(), new C2(), new C3()))));
+								System.out.println(x.test(new R2(new R(new C1(), new B2(), new C3()))));
+								System.out.println(x.test(new R2(new R(new C1(), new B2(), new B3()))));
+							}
+						}
+					"""
+				},
+				"1\n" +
+				"2\n" +
+				"3\n" +
+				"4\n" +
+				"5\n" +
+				"6");
+	}
+	public void testIssue5080_031() {
+		if (this.complianceLevel < ClassFileConstants.JDK22) {
+			return; // "_" patterns are only supported in JDK 22 and later
+		}
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+						abstract sealed class A1 permits B1, C1 {}
+						final class B1 extends A1 {}
+						final class C1 extends A1 {}
+
+						abstract sealed class A2 permits B2, C2 {}
+						final class B2 extends A2 {}
+						final class C2 extends A2 {}
+
+						abstract sealed class A3 permits B3, C3 {}
+						final class B3 extends A3 {}
+						final class C3 extends A3 {}
+
+						record R(A1 one, A2 two, A3 three) {}
+
+						record R2(R r1) {}
+
+						public class X {
+							int test(R2 r) {
+								return switch(r) {
+									case R2(R(C1 _, C2 _, B3 _)) -> 1;
+									case R2(R(B1 _, C2 _, B3 _)) -> 2;
+									case R2(R(B1 _, B2 _, A3 _)) -> 3;
+									case R2(R(A1 _, C2 _, C3 _)) -> 4;
+									case R2(R(C1 _, B2 _, C3 _)) -> 5;
+									case R2(R(C1 _, B2 _, B3 _)) -> 6;
+								};
+							}
+
+							public static void main(String[] args) {
+								X x = new X();
+								System.out.println(x.test(new R2(new R(new C1(), new C2(), new B3()))));
+								System.out.println(x.test(new R2(new R(new B1(), new C2(), new B3()))));
+								System.out.println(x.test(new R2(new R(new B1(), new B2(), new B3()))));
+								System.out.println(x.test(new R2(new R(new C1(), new C2(), new C3()))));
+								System.out.println(x.test(new R2(new R(new C1(), new B2(), new C3()))));
+								System.out.println(x.test(new R2(new R(new C1(), new B2(), new B3()))));
+							}
+						}
+					"""
+				},
+				"1\n" +
+				"2\n" +
+				"3\n" +
+				"4\n" +
+				"5\n" +
+				"6");
+	}
+	public void testIssue5080_032() {
+		if (this.complianceLevel < ClassFileConstants.JDK22) {
+			return; // "_" patterns are only supported in JDK 22 and later
+		}
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						public static int test1(Root r) {
+				        return switch (r) {
+				            case Root(R2(R1 _), R2(R1 _)) -> 0;
+				            case Root(R2(R1 _), R2(R2 _)) -> 1;
+				            case Root(R2(R2 _), R2(R1 _)) -> 2;
+				            case Root(R2(R2 _), R2 _) -> 3;
+				        };
+				    }
+				    sealed interface Base permits R1, R2{}
+				    record R1() implements Base {}
+				    record R2(Base b1) implements Base {}
+				    record Root(R2 b2, R2 b3) {}
+
+					public static void main(String[] args) {
+						System.out.println(test1(new Root(new R2(new R1()), new R2(new R1()))));
+						System.out.println(test1(new Root(new R2(new R1()), new R2(new R2(new R1())))));
+						System.out.println(test1(new Root(new R2(new R2(new R1())), new R2(new R1()))));
+						System.out.println(test1(new Root(new R2(new R2(new R1())), new R2(new R2(new R1())))));
+					}
+				}
+			"""
+		},
+		"0\n" +
+		"1\n" +
+		"2\n" +
+		"3");
+}
+	public void testIssue5080_033() {
+		if (this.complianceLevel < ClassFileConstants.JDK22) {
+			return; // "_" patterns are only supported in JDK 22 and later
+		}
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						public static int test1(Root r) {
+					        return switch (r) {
+					            case Root(R2(R1 _), R2(R1 _)) -> 0;
+					            case Root(R2(R1 _), R2 _) -> 0;
+					            case Root(R2(R2 _), R2 _) -> 0;
+					        };
+						}
+					    sealed interface Base permits R1, R2{}
+					    record R1() implements Base {}
+					    record R2(Base b1) implements Base {}
+					    record Root(R2 b2,  R2 b3) {}
+
+						public static void main(String[] args) {
+							System.out.println(test1(new Root(new R2(new R1()),new R2(new R1()))));
+							System.out.println(test1(new Root(new R2(new R1()),new R2(new R2(new R1())))));
+						}
+				    }
+			"""
+		},
+		"0\n" +
+		"0");
+}
+	public void testIssue5080_034() {
+		if (this.complianceLevel < ClassFileConstants.JDK22) {
+			return; // "_" patterns are only supported in JDK 22 and later
+		}
+		runNegativeTest(
+				new String[] {
+					"X.java",
+				"""
+				public class X {
+
+					sealed interface I permits A, B {}
+					record A() implements I {}
+					record B() implements I {}
+
+					sealed interface J permits C, D {}
+					record C(I i1) implements J {}
+					record D(I i1) implements J {}
+
+					record R(J i1, J j2) {}
+					public static long toIndex(R r) {
+						return switch (r) {
+						case R(C(A _), C(I _)) -> 0;
+						case R(C(I _), D(I _)) -> 1;
+						case R(D(I _), C(I _)) -> 2;
+						case R(D(I _), D(I _)) -> 3;
+						};
+					}
+					public static void main(String[] args) {
+						System.out.println(toIndex(new R(new C(new A()), new C(new A()))));
+						System.out.println(toIndex(new R(new C(new A()), new D(new A()))));
+						System.out.println(toIndex(new R(new D(new A()), new C(new A()))));
+						System.out.println(toIndex(new R(new D(new A()), new D(new A()))));
+					}
+				}
+           		"""
+				},
+				"----------\n" + //$NON-NLS-1$
+				"1. ERROR in X.java (at line 13)\n" +
+				"	return switch (r) {\n" +
+				"	               ^\n" +
+				withMissingPatterns("A switch expression should have a default case", "R(C(B _), C _)") + "\n" +
+				"----------\n"); //$NON-NLS-1$
+	}
+	public void testIssue5080_035() {
+		if (this.complianceLevel < ClassFileConstants.JDK22) {
+			return; // "_" patterns are only supported in JDK 22 and later
+		}
+		runNegativeTest(
+				new String[] {
+					"X.java",
+						"""
+						public class X {
+							public static int test1(Root r) {
+					        return switch (r) {
+					            case Root(R2(R1 _), R2(R1 _), R2(R1 _)) -> 0;
+					    //      case Root(R2(R1 _), R2 _, R2(R1 _)) -> 1;
+					            case Root(R2(R1 _), R2 _, R2(R2 _)) -> 2;
+					            case Root(R2(R2 _), R2 _, R2 _) -> 3;
+					        };
+					    }
+					    sealed interface Base permits R1, R2{}
+					    record R1() implements Base {}
+					    record R2(Base b1) implements Base {}
+					    record Root(R2 b2,  R2 b3, R2 b4) {}
+
+						public static void main(String[] args) {
+							System.out.println(test1(new Root(new R2(new R1()),new R2(new R1()) ,new R2(new R1()))));
+						}
+					}
+            		"""
+				},
+				"----------\n" + //$NON-NLS-1$
+				"1. ERROR in X.java (at line 3)\n" +
+				"	return switch (r) {\n" +
+				"	               ^\n" +
+				withMissingPatterns("A switch expression should have a default case", "Root(R2(R1 _), R2 _, R2(R1 _))") + "\n" +
+				"----------\n"); //$NON-NLS-1$
+	}
+	public void testIssue5080_036() {
+		if (this.complianceLevel < ClassFileConstants.JDK22) {
+			return; // "_" patterns are only supported in JDK 22 and later
+		}
+		runNegativeTest(
+				new String[] {
+					"X.java",
+						"""
+						public class X {
+							public static int test1(Root r) {
+					        return switch (r) {
+					            case Root(R2(R1 _), R2(R1 _), R2(R1 _)) -> 0;
+					            case Root(R2(R1 _), R2 _, R2(R1 _)) -> 1;
+					  //        case Root(R2(R1 _), R2 _, R2(R2 _)) -> 2;
+					            case Root(R2(R2 _), R2 _, R2 _) -> 3;
+					        };
+					    }
+					    sealed interface Base permits R1, R2{}
+					    record R1() implements Base {}
+					    record R2(Base b1) implements Base {}
+					    record Root(R2 b2,  R2 b3, R2 b4) {}
+
+						public static void main(String[] args) {
+							System.out.println(test1(new Root(new R2(new R1()),new R2(new R1()) ,new R2(new R1()))));
+						}
+					}
+            		"""
+				},
+				"----------\n" + //$NON-NLS-1$
+				"1. ERROR in X.java (at line 3)\n" +
+				"	return switch (r) {\n" +
+				"	               ^\n" +
+				withMissingPatterns("A switch expression should have a default case", "Root(R2(R1 _), R2 _, R2(R2 _))") + "\n" +
+				"----------\n"); //$NON-NLS-1$
+	}
+	public void testIssue5080_037() {
+		if (this.complianceLevel < ClassFileConstants.JDK22) {
+			return; // "_" patterns are only supported in JDK 22 and later
+		}
+		runNegativeTest(
+				new String[] {
+					"X.java",
+						"""
+						public class X {
+							public static int test1(Root r) {
+					        return switch (r) {
+					            case Root(R2(R1 _), R2(R1 _), R2(R1 _)) -> 0;
+					            case Root(R2(R1 _), R2 _, R2(R1 _)) -> 1;
+					            case Root(R2(R1 _), R2 _, R2(R2 _)) -> 2;
+					    //      case Root(R2(R2 _), R2 _, R2 _) -> 3;
+					        };
+					    }
+					    sealed interface Base permits R1, R2{}
+					    record R1() implements Base {}
+					    record R2(Base b1) implements Base {}
+					    record Root(R2 b2,  R2 b3, R2 b4) {}
+
+						public static void main(String[] args) {
+							System.out.println(test1(new Root(new R2(new R1()),new R2(new R1()) ,new R2(new R1()))));
+						}
+					}
+            		"""
+				},
+				"----------\n" + //$NON-NLS-1$
+				"1. ERROR in X.java (at line 3)\n" +
+				"	return switch (r) {\n" +
+				"	               ^\n" +
+				withMissingPatterns("A switch expression should have a default case", "Root(R2(R2 _), R2 _, R2 _)") + "\n" +
+				"----------\n"); //$NON-NLS-1$
+	}
+	public void testIssue5080_038() {
+		if (this.complianceLevel < ClassFileConstants.JDK22) {
+			return; // "_" patterns are only supported in JDK 22 and later
+		}
+		runConformTest(
+				new String[] {
+					"X.java",
+						"""
+						public class X {
+							public static int test1(Root r) {
+					        return switch (r) {
+					            case Root(R2(R1 _), R2(R1 _), R2(R1 _)) -> 0;
+					            case Root(R2(R1 _), R2 _, R2(R1 _)) -> 1;
+					            case Root(R2(R1 _), R2 _, R2(R2 _)) -> 2;
+					            case Root(R2(R2 _), R2 _, R2 _) -> 3;
+					        };
+					    }
+					    sealed interface Base permits R1, R2{}
+					    record R1() implements Base {}
+					    record R2(Base b1) implements Base {}
+					    record Root(R2 b2,  R2 b3, R2 b4) {}
+
+						public static void main(String[] args) {
+							System.out.println(test1(new Root(new R2(new R1()),new R2(new R1()) ,new R2(new R1()))));
+						}
+					}
+            		"""
+				},
+				"0"); //$NON-NLS-1$
+	}
+
+	public void testIssue5080_039() {
+		if (this.complianceLevel < ClassFileConstants.JDK22) {
+			return;
+		}
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					sealed interface I permits J, A {}
+					sealed interface J extends I {}
+
+					final class A implements I {}
+
+					record R1() implements J {}
+					record R2(I x) {}
+
+					public class X {
+
+					    public static int foo(R2 r) {
+					        return switch (r) {
+					            case R2(A _) -> 1;
+					            case R2(R1 _) -> 0;
+					        };
+					    }
+
+					    public static void main(String argv[]) {
+					        System.out.println(X.foo(new R2(new R1())));
+					    }
+					}
+            		"""
+				},
+				"0"); //$NON-NLS-1$
+	}
+	public void testIssue5080_040() {
+		if (this.complianceLevel < ClassFileConstants.JDK22) {
+			return;
+		}
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					sealed interface I permits J, A {}
+					sealed interface J extends I {}
+
+					final class A implements I {}
+
+					record R1() implements J {}
+					record R2(I i) {}
+
+					public class X {
+
+					    public static int foo(R2 r) {
+					        return switch (r) {
+					            case R2(_)-> 0;
+					        };
+					    }
+
+					    public static void main(String argv[]) {
+					        System.out.println(X.foo(new R2(new R1())));
+					    }
+					}
+            		"""
+				},
+				"0"); //$NON-NLS-1$
+	}
+	public void testIssue5080_041() {
+		if (this.complianceLevel < ClassFileConstants.JDK22) {
+			return;
+		}
+		runNegativeTest(
+				new String[] {
+					"X.java",
+					"""
+					sealed interface I permits A, B {}
+
+					final class A implements I {}
+					final class B implements I {}
+
+					record R2(I x) {}
+
+					public class X {
+
+					    public static int foo(R2 r) {
+					        return switch (r) {
+					            case R2(A _) -> 1;
+					        };
+					    }
+
+					    public static void main(String argv[]) {
+					        System.out.println(X.foo(new R2(new B())));
+					    }
+					}
+            		"""
+				},
+				"----------\n" + //$NON-NLS-1$
+				"1. ERROR in X.java (at line 11)\n" +
+				"	return switch (r) {\n" +
+				"	               ^\n" +
+				withMissingPatterns("A switch expression should have a default case", "R2(B _)") + "\n" +
+				"----------\n"); //$NON-NLS-1$
+	}
+
+	// ---------------------------------------------------------------------------------------------
+	// Enumeration of the *missing* case patterns that would be needed to make a pattern switch
+	// exhaustive, both for a record selector (nested record patterns, see
+	// SwitchStatement.MissingPatternCollector) and for a sealed selector (the uncovered permitted
+	// subtypes, see SwitchStatement#findMissingSealedCasePatterns); the result is stored in
+	// SwitchStatement#missingCasePatterns.
+	//
+	// The assertMissingPatterns(..) tests compile a (deliberately non-exhaustive) switch, walk the
+	// resolved AST and assert the exact, ordered list of reconstructed missing patterns. The
+	// assertCompilerLog(..) tests additionally verify the rendered diagnostic end to end.
+	// ---------------------------------------------------------------------------------------------
+
+	/**
+	 * Compiles the given files and returns the {@link SwitchStatement#missingCasePatterns} collected
+	 * from the first switch statement found in the resolved AST. The compiler problem log is
+	 * intentionally ignored (the test sources are non-exhaustive on purpose).
+	 */
+	private List<String> collectMissingPatterns(String[] testFiles) {
+		final List<List<String>> collected = new ArrayList<>();
+		ASTVisitor visitor = new ASTVisitor() {
+			@Override
+			public boolean visit(SwitchStatement switchStatement, BlockScope scope) {
+				collected.add(switchStatement.missingCasePatterns);
+				return true;
+			}
+		};
+
+		Map<String, String> options = getCompilerOptions();
+		CompilerOptions compilerOptions = new CompilerOptions(options);
+		INameEnvironment nameEnvironment = getNameEnvironment(new String[] {}, null, options);
+		ICompilerRequestor requestor = new ICompilerRequestor() {
+			@Override
+			public void acceptResult(CompilationResult result) {
+				// ignore - these sources are non-exhaustive on purpose.
+			}
+		};
+		Compiler batchCompiler = new Compiler(
+				nameEnvironment,
+				getErrorHandlingPolicy(),
+				compilerOptions,
+				requestor,
+				getProblemFactory()) {
+			@Override
+			public void process(CompilationUnitDeclaration unit, int i) {
+				super.process(unit, i);
+				unit.traverse(visitor, unit.scope);
+			}
+		};
+		try {
+			CompilationUnit[] units = getCompilationUnits(testFiles);
+			batchCompiler.compile(units);
+		} finally {
+			nameEnvironment.cleanup();
+		}
+		assertFalse("no switch statement was visited", collected.isEmpty());
+		return collected.get(0);
+	}
+
+	private void assertMissingPatterns(String[] testFiles, String... expected) {
+		List<String> actual = collectMissingPatterns(testFiles);
+		List<String> expectedList = List.of(expected);
+		assertEquals("Unexpected missing patterns", expectedList.toString(), actual.toString());
+	}
+
+	/**
+	 * Compiles at the given compliance and asserts the full compiler problem log, so that the
+	 * rendered diagnostic message (which from compliance 27 on spells out the missing patterns)
+	 * is verified end to end.
+	 */
+	private void assertCompilerLog(String[] testFiles, String compliance, String expectedCompilerLog) {
+		Map<String, String> options = getCompilerOptions();
+		options.put(CompilerOptions.OPTION_Compliance, compliance);
+		options.put(CompilerOptions.OPTION_Source, compliance);
+		options.put(CompilerOptions.OPTION_TargetPlatform, compliance);
+		Runner runner = new Runner();
+		runner.testFiles = testFiles;
+		runner.expectedCompilerLog = expectedCompilerLog;
+		runner.customOptions = options;
+		runner.vmArguments = null;
+		runner.javacTestOptions = JavacTestOptions.SKIP;
+		runner.runNegativeTest();
+	}
+
+	// Single component record whose component is a sealed type: one alternative uncovered.
+	public void testSingleComponentSealed() {
+		assertMissingPatterns(new String[] {
+			"X.java",
+			"sealed interface I permits A, B {}\n" +
+			"record A() implements I {}\n" +
+			"record B() implements I {}\n" +
+			"record Box(I i) {}\n" +
+			"public class X {\n" +
+			"  static void foo(Box b) {\n" +
+			"    switch (b) {\n" +
+			"      case Box(A a) -> {}\n" +
+			"    }\n" +
+			"  }\n" +
+			"}\n"
+		}, "Box(B _)");
+	}
+
+	// Single component record, two of three sealed alternatives uncovered (sorted output).
+	public void testSingleComponentSealedTwoMissing() {
+		assertMissingPatterns(new String[] {
+			"X.java",
+			"sealed interface I permits A, B, C {}\n" +
+			"record A() implements I {}\n" +
+			"record B() implements I {}\n" +
+			"record C() implements I {}\n" +
+			"record Box(I i) {}\n" +
+			"public class X {\n" +
+			"  static void foo(Box b) {\n" +
+			"    switch (b) {\n" +
+			"      case Box(A a) -> {}\n" +
+			"    }\n" +
+			"  }\n" +
+			"}\n"
+		}, "Box(B _)", "Box(C _)");
+	}
+
+	// Two component record, partial coverage -> cartesian enumeration across columns.
+	public void testTwoComponentPartial() {
+		assertMissingPatterns(new String[] {
+			"X.java",
+			"sealed interface I permits A, B {}\n" +
+			"record A() implements I {}\n" +
+			"record B() implements I {}\n" +
+			"record Pair(I a, I b) {}\n" +
+			"public class X {\n" +
+			"  static void foo(Pair p) {\n" +
+			"    switch (p) {\n" +
+			"      case Pair(A x, A y) -> {}\n" +
+			"    }\n" +
+			"  }\n" +
+			"}\n"
+		}, "Pair(A _, B _)", "Pair(B _, I _)");
+	}
+
+	// Nested record pattern with an uncovered inner component.
+	public void testNestedRecord() {
+		assertMissingPatterns(new String[] {
+			"X.java",
+			"sealed interface I permits A, B {}\n" +
+			"record A() implements I {}\n" +
+			"record B() implements I {}\n" +
+			"record Pair(I a, I b) {}\n" +
+			"record Box(Pair p) {}\n" +
+			"public class X {\n" +
+			"  static void foo(Box b) {\n" +
+			"    switch (b) {\n" +
+			"      case Box(Pair(A x, A y)) -> {}\n" +
+			"    }\n" +
+			"  }\n" +
+			"}\n"
+		}, "Box(Pair(A _, B _))", "Box(Pair(B _, I _))");
+	}
+
+	// Exhaustive switch -> no missing patterns reported.
+	public void testExhaustiveNoMissing() {
+		assertMissingPatterns(new String[] {
+			"X.java",
+			"sealed interface I permits A, B {}\n" +
+			"record A() implements I {}\n" +
+			"record B() implements I {}\n" +
+			"record Box(I i) {}\n" +
+			"public class X {\n" +
+			"  static void foo(Box b) {\n" +
+			"    switch (b) {\n" +
+			"      case Box(A a) -> {}\n" +
+			"      case Box(B b2) -> {}\n" +
+			"    }\n" +
+			"  }\n" +
+			"}\n"
+		} /* no expected patterns */);
+	}
+
+	// Deeply nested record patterns: the continuation to the enclosing record's next component is
+	// threaded onto the *nested leaf* nodes, so the missing pattern must retain the nested details.
+	public void testExhaustiveNestedRecords_001() {
+		assertMissingPatterns(new String[] {
+			"X.java",
+			"""
+			public class X {
+			    public int test1(Root r) {
+			        return switch (r) {
+			            case Root(R2(R1 _), R2(R1 _)) -> 0;
+			//          case Root(R2(R1 _), R2(R2 _)) -> 0;
+			            case Root(R2(R2 _), R2(R1 _)) -> 0;
+			            case Root(R2(R2 _), R2 _) -> 0;
+			        };
+			    }
+			    sealed interface Base {}
+			    record R1() implements Base {}
+			    record R2(Base b1) implements Base {}
+			    record Root(R2 b2, R2 b3) {}
+			}
+			"""
+		}, "Root(R2(R1 _), R2(R2 _))");
+	}
+
+	// Same shape, but with the commented-out case restored -> exhaustive, nothing missing.
+	public void testExhaustiveNestedRecords_002() {
+		assertMissingPatterns(new String[] {
+			"X.java",
+			"""
+			public class X {
+			    public int test1(Root r) {
+			        return switch (r) {
+			            case Root(R2(R1 _), R2(R1 _)) -> 0;
+			            case Root(R2(R1 _), R2(R2 _)) -> 0;
+			            case Root(R2(R2 _), R2(R1 _)) -> 0;
+			            case Root(R2(R2 _), R2 _) -> 0;
+			        };
+			    }
+			    sealed interface Base {}
+			    record R1() implements Base {}
+			    record R2(Base b1) implements Base {}
+			    record Root(R2 b2, R2 b3) {}
+			}
+			"""
+		} /* no expected patterns */);
+	}
+
+	private static final String[] NON_EXHAUSTIVE_SWITCH_EXPRESSION = new String[] {
+		"X.java",
+		"""
+		public class X {
+		    public int test1(Root r) {
+		        return switch (r) {
+		            case Root(R2(R1 _), R2(R1 _)) -> 0;
+		            case Root(R2(R2 _), R2(R1 _)) -> 0;
+		            case Root(R2(R2 _), R2 _) -> 0;
+		        };
+		    }
+		    sealed interface Base {}
+		    record R1() implements Base {}
+		    record R2(Base b1) implements Base {}
+		    record Root(R2 b2, R2 b3) {}
+		}
+		"""
+	};
+
+	/**
+	 * Same shape as {@link #NON_EXHAUSTIVE_SWITCH_EXPRESSION} but with named pattern variables, so
+	 * that it is also valid below release 22 (where '_' is not yet available as an unnamed pattern).
+	 */
+	private static final String[] NON_EXHAUSTIVE_SWITCH_EXPRESSION_NAMED_VARS = new String[] {
+		"X.java",
+		"""
+		public class X {
+		    public int test1(Root r) {
+		        return switch (r) {
+		            case Root(R2(R1 p), R2(R1 q)) -> 0;
+		            case Root(R2(R2 p), R2(R1 q)) -> 0;
+		            case Root(R2(R2 p), R2 q) -> 0;
+		        };
+		    }
+		    sealed interface Base {}
+		    record R1() implements Base {}
+		    record R2(Base b1) implements Base {}
+		    record Root(R2 b2, R2 b3) {}
+		}
+		"""
+	};
+
+	// From compliance 27 on, the diagnostic spells out the patterns that are missing.
+	public void testMissingPatternsInMessage_27() {
+		if (this.complianceLevel < ClassFileConstants.JDK27)
+			return; // needs a 27 capable setup (system libraries included)
+		assertCompilerLog(NON_EXHAUSTIVE_SWITCH_EXPRESSION, CompilerOptions.VERSION_27,
+				"""
+				----------
+				1. ERROR in X.java (at line 3)
+					return switch (r) {
+					               ^
+				A switch expression should have a default case, or add the missing case patterns: Root(R2(R1 _), R2(R2 _))
+				----------
+				""");
+	}
+
+	// Below compliance 27 the message is unchanged (no pattern listing).
+	public void testMissingPatternsInMessage_below27() {
+		assertCompilerLog(NON_EXHAUSTIVE_SWITCH_EXPRESSION_NAMED_VARS, CompilerOptions.VERSION_21,
+				"""
+				----------
+				1. ERROR in X.java (at line 3)
+					return switch (r) {
+					               ^
+				A switch expression should have a default case
+				----------
+				""");
+	}
+
+	// ---------------------------------------------------------------------------------------------
+	// Sealed selector types: the permitted subtypes that no case label covers are spelled out.
+	// ---------------------------------------------------------------------------------------------
+
+	// Plain sealed selector: the uncovered permitted subtypes are listed as type patterns.
+	public void testSealedSelectorMissingSubtypes() {
+		assertMissingPatterns(new String[] {
+			"X.java",
+			"sealed interface I permits A, B, C {}\n" +
+			"record A() implements I {}\n" +
+			"record B() implements I {}\n" +
+			"record C() implements I {}\n" +
+			"public class X {\n" +
+			"  static void foo(I i) {\n" +
+			"    switch (i) {\n" +
+			"      case A a -> {}\n" +
+			"    }\n" +
+			"  }\n" +
+			"}\n"
+		}, "B _", "C _");
+	}
+
+	// A sealed permitted subtype is covered transitively: only the *leaves* are reported.
+	public void testSealedSelectorNestedSealedHierarchy() {
+		assertMissingPatterns(new String[] {
+			"X.java",
+			"sealed interface P permits Q, R {}\n" +
+			"record Q() implements P {}\n" +
+			"sealed interface R extends P permits S, T {}\n" +
+			"record S() implements R {}\n" +
+			"record T() implements R {}\n" +
+			"public class X {\n" +
+			"  static void foo(P p) {\n" +
+			"    switch (p) {\n" +
+			"      case Q q -> {}\n" +
+			"    }\n" +
+			"  }\n" +
+			"}\n"
+		}, "S _", "T _");
+	}
+
+	// A permitted subtype that is a record only partially covered by a record pattern is reported in
+	// its precise, nested form ("M(L _)"), not coarsely as "M _"; plain subtypes still get "N _".
+	public void testSealedSelectorRecordPermittedSubtypeDetail() {
+		assertMissingPatterns(new String[] {
+			"X.java",
+			"sealed interface J permits K, L {}\n" +
+			"record K() implements J {}\n" +
+			"record L() implements J {}\n" +
+			"sealed interface I permits M, N {}\n" +
+			"record M(J j) implements I {}\n" +
+			"record N() implements I {}\n" +
+			"public class X {\n" +
+			"  static int foo(I i) {\n" +
+			"    return switch (i) {\n" +
+			"      case M(K k) -> 0;\n" +
+			"    };\n" +
+			"  }\n" +
+			"}\n"
+		}, "M(L _)", "N _");
+	}
+
+	// A permitted subtype that is a (non-record) final class.
+	public void testSealedSelectorFinalClassPermittedSubtype() {
+		assertMissingPatterns(new String[] {
+			"X.java",
+			"sealed interface I permits A, B {}\n" +
+			"record A() implements I {}\n" +
+			"final class B implements I {}\n" +
+			"public class X {\n" +
+			"  static void foo(I i) {\n" +
+			"    switch (i) {\n" +
+			"      case A a -> {}\n" +
+			"    }\n" +
+			"  }\n" +
+			"}\n"
+		}, "B _");
+	}
+
+	// A generic sealed hierarchy: the simple (erased) name is used for the suggested pattern.
+	public void testSealedSelectorGeneric() {
+		assertMissingPatterns(new String[] {
+			"X.java",
+			"sealed interface G<T> permits GA, GB {}\n" +
+			"record GA<T>() implements G<T> {}\n" +
+			"final class GB<T> implements G<T> {}\n" +
+			"public class X {\n" +
+			"  static int foo(G<String> g) {\n" +
+			"    return switch (g) {\n" +
+			"      case GA<String> a -> 1;\n" +
+			"    };\n" +
+			"  }\n" +
+			"}\n"
+		}, "GB _");
+	}
+
+	// An enum implementing the sealed interface is reported as a type pattern when not all of its
+	// constants are enumerated.
+	public void testSealedSelectorEnumPermittedSubtype() {
+		assertMissingPatterns(new String[] {
+			"X.java",
+			"sealed interface H permits HE, HC {}\n" +
+			"enum HE implements H { X1, Y1 }\n" +
+			"record HC() implements H {}\n" +
+			"public class X {\n" +
+			"  static int foo(H h) {\n" +
+			"    return switch (h) {\n" +
+			"      case HC c -> 1;\n" +
+			"    };\n" +
+			"  }\n" +
+			"}\n"
+		}, "HE _");
+	}
+
+	// A guarded pattern does not cover the subtype, so it is still reported as missing.
+	public void testSealedSelectorGuardedPatternDoesNotCover() {
+		assertMissingPatterns(new String[] {
+			"X.java",
+			"sealed interface I permits A, B {}\n" +
+			"record A(int i) implements I {}\n" +
+			"record B() implements I {}\n" +
+			"public class X {\n" +
+			"  static void foo(I i) {\n" +
+			"    switch (i) {\n" +
+			"      case A a when a.i() > 0 -> {}\n" +
+			"    }\n" +
+			"  }\n" +
+			"}\n"
+		}, "A _", "B _");
+	}
+
+	// Exhaustive sealed switch -> nothing reported.
+	public void testSealedSelectorExhaustive() {
+		assertMissingPatterns(new String[] {
+			"X.java",
+			"sealed interface I permits A, B {}\n" +
+			"record A() implements I {}\n" +
+			"record B() implements I {}\n" +
+			"public class X {\n" +
+			"  static int foo(I i) {\n" +
+			"    return switch (i) {\n" +
+			"      case A a -> 1;\n" +
+			"      case B b -> 2;\n" +
+			"    };\n" +
+			"  }\n" +
+			"}\n"
+		} /* no expected patterns */);
+	}
+
+	// A default label makes the switch exhaustive, so nothing is collected.
+	public void testSealedSelectorWithDefaultNoMissingPatterns() {
+		assertMissingPatterns(new String[] {
+			"X.java",
+			"sealed interface I permits A, B {}\n" +
+			"record A() implements I {}\n" +
+			"record B() implements I {}\n" +
+			"public class X {\n" +
+			"  static int foo(I i) {\n" +
+			"    return switch (i) {\n" +
+			"      case A a -> 1;\n" +
+			"      default -> 2;\n" +
+			"    };\n" +
+			"  }\n" +
+			"}\n"
+		} /* no expected patterns */);
+	}
+
+	private static final String[] NON_EXHAUSTIVE_SEALED_SWITCH_STATEMENT = new String[] {
+		"X.java",
+		"""
+		sealed interface I permits A, B, C {}
+		record A() implements I {}
+		record B() implements I {}
+		record C() implements I {}
+		public class X {
+		  static void foo(I i) {
+		    switch (i) {
+		      case A a -> {}
+		    }
+		  }
+		}
+		"""
+	};
+
+	private static final String[] NON_EXHAUSTIVE_SEALED_SWITCH_EXPRESSION = new String[] {
+		"X.java",
+		"""
+		sealed interface I permits A, B {}
+		record A() implements I {}
+		record B() implements I {}
+		public class X {
+		  static int foo(I i) {
+		    return switch (i) {
+		      case A a -> 1;
+		    };
+		  }
+		}
+		"""
+	};
+
+	// From compliance 27 on, the enhanced switch *statement* diagnostic lists the missing subtypes.
+	public void testSealedMissingPatternsInMessage_27() {
+		if (this.complianceLevel < ClassFileConstants.JDK27)
+			return; // needs a 27 capable setup (system libraries included)
+		assertCompilerLog(NON_EXHAUSTIVE_SEALED_SWITCH_STATEMENT, CompilerOptions.VERSION_27,
+				"""
+				----------
+				1. ERROR in X.java (at line 7)
+					switch (i) {
+					        ^
+				An enhanced switch statement should be exhaustive; a default label expected, or add the missing case patterns: B _, C _
+				----------
+				""");
+	}
+
+	// Below compliance 27 the enhanced switch statement message is unchanged.
+	public void testSealedMissingPatternsInMessage_below27() {
+		assertCompilerLog(NON_EXHAUSTIVE_SEALED_SWITCH_STATEMENT, CompilerOptions.VERSION_21,
+				"""
+				----------
+				1. ERROR in X.java (at line 7)
+					switch (i) {
+					        ^
+				An enhanced switch statement should be exhaustive; a default label expected
+				----------
+				""");
+	}
+
+	// From compliance 27 on, the switch *expression* diagnostic lists the missing subtypes.
+	public void testSealedMissingPatternsInSwitchExpressionMessage_27() {
+		if (this.complianceLevel < ClassFileConstants.JDK27)
+			return; // needs a 27 capable setup (system libraries included)
+		assertCompilerLog(NON_EXHAUSTIVE_SEALED_SWITCH_EXPRESSION, CompilerOptions.VERSION_27,
+				"""
+				----------
+				1. ERROR in X.java (at line 6)
+					return switch (i) {
+					               ^
+				A switch expression should have a default case, or add the missing case patterns: B _
+				----------
+				""");
+	}
+
+	// Below compliance 27 the switch expression message is unchanged.
+	public void testSealedMissingPatternsInSwitchExpressionMessage_below27() {
+		assertCompilerLog(NON_EXHAUSTIVE_SEALED_SWITCH_EXPRESSION, CompilerOptions.VERSION_21,
+				"""
+				----------
+				1. ERROR in X.java (at line 6)
+					return switch (i) {
+					               ^
+				A switch expression should have a default case
+				----------
+				""");
+	}
+
+	// A permitted subtype that is not accessible at the switch (package private, other package)
+	// can't be named in a case label, so no missing patterns must be suggested.
+	public void testSealedSelectorInaccessiblePermittedSubtype() {
+		assertMissingPatterns(new String[] {
+			"p/S.java",
+			"""
+			package p;
+			public sealed interface S {
+				final class Pub implements S {}
+			}
+			final class Hidden implements S {}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.S;
+			class X {
+				int foo(S s) {
+					return switch (s) {
+						case S.Pub _ -> 1;
+					};
+				}
+			}
+			"""
+		} /* no expected patterns */);
+	}
+
+	// Same hierarchy, but the switch lives in the package of the hidden subtype: it can be named.
+	public void testSealedSelectorPackagePrivatePermittedSubtypeSamePackage() {
+		assertMissingPatterns(new String[] {
+			"p/S.java",
+			"""
+			package p;
+			public sealed interface S {
+				final class Pub implements S {}
+			}
+			final class Hidden implements S {}
+			""",
+			"p/X.java",
+			"""
+			package p;
+			class X {
+				int foo(S s) {
+					return switch (s) {
+						case S.Pub _ -> 1;
+					};
+				}
+			}
+			"""
+		}, "Hidden _");
+	}
+
+	// The inaccessible permitted subtype would be needed in a nested record pattern: "Box(Hidden _)".
+	public void testRecordComponentInaccessiblePermittedSubtype() {
+		assertMissingPatterns(new String[] {
+			"p/S.java",
+			"""
+			package p;
+			public sealed interface S {
+				final class Pub implements S {}
+				record Box(S s) {}
+			}
+			final class Hidden implements S {}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.S;
+			class X {
+				int foo(S.Box b) {
+					return switch (b) {
+						case S.Box(S.Pub _) -> 1;
+					};
+				}
+			}
+			"""
+		} /* no expected patterns */);
+	}
+
+	// The uncovered alternative is accessible, but a trailing component type of the missing
+	// pattern is not: "Pair(B _, Hidden _)" can't be written in package q.
+	public void testRecordTrailingComponentInaccessibleType() {
+		assertMissingPatterns(new String[] {
+			"p/T.java",
+			"""
+			package p;
+			public sealed interface T {
+				final class A implements T {}
+				final class B implements T {}
+				record Pair(T t, Hidden h) {}
+			}
+			final class Hidden {}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.T;
+			class X {
+				int foo(T.Pair pair) {
+					return switch (pair) {
+						case T.Pair(T.A _, Object _) -> 1;
+					};
+				}
+			}
+			"""
+		} /* no expected patterns */);
+	}
+
+	// The inaccessible type is in a *covered* leading column that is copied into the missing
+	// pattern: "Pair(Hidden _, B _)" can't be written in package q.
+	public void testRecordCoveredLeadingComponentInaccessibleType() {
+		assertMissingPatterns(new String[] {
+			"p/T.java",
+			"""
+			package p;
+			public sealed interface T {
+				final class A implements T {}
+				final class B implements T {}
+				record Pair(Hidden h, T t) {}
+			}
+			final class Hidden {}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.T;
+			class X {
+				int foo(T.Pair pair) {
+					return switch (pair) {
+						case T.Pair(Object _, T.A _) -> 1;
+					};
+				}
+			}
+			"""
+		} /* no expected patterns */);
+	}
+
+	// A public permitted subtype that is a member of a package private class has no accessible
+	// qualification path from package q, so "M _" can't be written there.
+	public void testSealedSelectorPublicMemberOfInaccessibleClass() {
+		assertMissingPatterns(new String[] {
+			"p/S.java",
+			"""
+			package p;
+			public sealed interface S permits S.Pub, Holder.M {
+				final class Pub implements S {}
+			}
+			final class Holder {
+				public static final class M implements S {}
+			}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.S;
+			class X {
+				int foo(S s) {
+					return switch (s) {
+						case S.Pub _ -> 1;
+					};
+				}
+			}
+			"""
+		} /* no expected patterns */);
+	}
+
+	// The member type of a package private interface is inherited by the public selector type, so
+	// it can legally be written as "S.M" in package q and is still suggested.
+	public void testSealedSelectorMemberInheritedBySelector() {
+		assertMissingPatterns(new String[] {
+			"p/S.java",
+			"""
+			package p;
+			public sealed interface S extends Base permits S.Pub, Base.M {
+				final class Pub implements S {}
+			}
+			interface Base {
+				final class M implements S {}
+			}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.S;
+			class X {
+				int foo(S s) {
+					return switch (s) {
+						case S.Pub _ -> 1;
+					};
+				}
+			}
+			"""
+		}, "M _");
+	}
+
+	// The member type of a package private class is inherited by the class declaring the switch
+	// (through a public subclass), so it can legally be written by its simple name and is suggested.
+	public void testSealedSelectorMemberInheritedByEnclosingClass() {
+		assertMissingPatterns(new String[] {
+			"p/S.java",
+			"""
+			package p;
+			public sealed interface S permits S.Pub, Holder.M {
+				final class Pub implements S {}
+			}
+			class Holder {
+				public static final class M implements S {}
+			}
+			""",
+			"p/F.java",
+			"""
+			package p;
+			public class F extends Holder {}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.S;
+			class X extends p.F {
+				int foo(S s) {
+					return switch (s) {
+						case S.Pub _ -> 1;
+					};
+				}
+			}
+			"""
+		}, "M _");
+	}
+
+	private String[] sealedAcrossModules(String libModuleInfo) {
+		associateToModule("lib", "lib/module-info.java", "p/S.java", "r/Impl.java");
+		associateToModule("app", "app/module-info.java", "q/X.java");
+		return new String[] {
+			"lib/module-info.java",
+			libModuleInfo,
+			"p/S.java",
+			"""
+			package p;
+			public sealed interface S permits S.Pub, r.Impl {
+				final class Pub implements S {}
+			}
+			""",
+			"r/Impl.java",
+			"""
+			package r;
+			public final class Impl implements p.S {}
+			""",
+			"app/module-info.java",
+			"""
+			module app {
+				requires lib;
+			}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.S;
+			class X {
+				int foo(S s) {
+					return switch (s) {
+						case S.Pub _ -> 1;
+					};
+				}
+			}
+			"""
+		};
+	}
+
+	// A public permitted subtype in a package that is not exported to the switch's module can't be named.
+	public void testSealedSelectorPermittedSubtypeInNonExportedPackage() {
+		assertMissingPatterns(sealedAcrossModules(
+			"""
+			module lib {
+				exports p;
+			}
+			""") /* no expected patterns */);
+	}
+
+	// Control for the above: once the package is exported, the subtype is suggested.
+	public void testSealedSelectorPermittedSubtypeInExportedPackage() {
+		assertMissingPatterns(sealedAcrossModules(
+			"""
+			module lib {
+				exports p;
+				exports r;
+			}
+			"""), "Impl _");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5846
+	// Assigning a pattern binding declared in a guard is rejected as "referenced from a guard"
+	public void testIssue5846() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				public class X {
+				        static String m(Object o, Object p) {
+				                return switch (o) {
+				                        case Integer i when p instanceof Long l && (l = l + 1) > 1 -> "big " + i;
+				                        default -> "other";
+				                };
+				        }
+
+				        public static void main(String[] args) {
+				                System.out.println(m(1, 1L));
+				        }
+				}
+				""",
+			},
+			"big 1");
+	}
+
+    // https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5845
+    // A guard that is always false but isn't a constant expression is rejected as one
+    public void testIssue5845() {
+        runConformTest(
+                new String[] {
+                    "X.java",
+                    """
+					public class X {
+					    static String m(Object o) {
+					        return switch (o) {
+					        case Float f when f == null && false -> "never";
+					        case Float f when foo() || true -> "float";
+					        case Float f -> "float 2";
+					        default -> "other";
+					        };
+					    }
+
+					    static boolean foo() {
+					    	System.out.print("foo ");
+					        return false;
+					    }
+					    public static void main(String[] args) {
+					        System.out.println(m(1.0F));
+					    }
+					}
+                    """
+                },
+                "foo float"); //$NON-NLS-1$
+    }
+    public void testIssue5730() {
+		runNegativeTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+							static void m(Object o, int x) {
+								switch (o) {
+									case String s:
+										while (true) { }
+									case Integer i:
+										break;
+									default:
+										break;
+								}
+							}
+							static void n(Object o, int x) {
+								switch (o) {
+									case String s:
+										while (x == 0 || true) { }
+									case Integer i:
+										break;
+									default:
+										break;
+								}
+							}
+						}
+						""",
+				},
+				"----------\n" +
+				"1. ERROR in X.java (at line 16)\n" +
+				"	case Integer i:\n" +
+				"	^^^^^^^^^^^^^^\n" +
+				"Illegal fall-through to a pattern\n" +
+				"----------\n");
+	}
+	public void testIssue5730_switchInLoop() {
+		runNegativeTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+							interface V { void run(String x); }
+							interface R { Object get(Object x); }
+							static void ex(V v) {}
+							static void ex(R r) {}
+							static void m() {
+								ex(x -> { do { switch (x) { case String s -> throw new RuntimeException(); } } while (false); });
+							}
+						}
+						""",
+				},
+				"----------\n" +
+				"1. ERROR in X.java (at line 7)\n" +
+				"	ex(x -> { do { switch (x) { case String s -> throw new RuntimeException(); } } while (false); });\n" +
+				"	^^\n" +
+				"The method ex(X.V) is ambiguous for the type X\n" +
+				"----------\n");
+	}
+	public void testIssue5730_switchWithDefaultBeforeLoop() {
+		runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+							interface V { void run(String x); }
+							interface R { Object get(Object x); }
+							static void ex(V v) { System.out.println("V"); }
+							static void ex(R r) { System.out.println("R"); }
+							public static void main(String[] args) {
+								ex(x -> { switch (x.hashCode()) { case 1 -> System.out.print(""); default -> {} } while (x.hashCode() > 0) { } });
+							}
+						}
+						""",
+				},
+				"V");
 	}
 }

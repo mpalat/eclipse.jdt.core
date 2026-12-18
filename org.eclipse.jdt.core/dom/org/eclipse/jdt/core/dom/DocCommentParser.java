@@ -521,6 +521,12 @@ class DocCommentParser extends AbstractCommentParser {
 		}
 	}
 
+	@Override
+	protected void setSnippetInnerTagRange(Object tag, int start, int end) {
+		if (tag instanceof TagElement tagElement) {
+			tagElement.setSourceRange(start, end - start);
+		}
+	}
 
 	@Override
 	protected Object createTypeReference(TerminalToken primitiveToken, boolean canBeModule) {
@@ -767,14 +773,20 @@ class DocCommentParser extends AbstractCommentParser {
 		int eofBkup = this.scanner.eofPosition;
 		this.scanner.eofPosition = this.index - 1;
 		this.scanner.resetTo(start, this.javadocEnd);
+		boolean oldInlineTagStarted= this.inlineTagStarted;
+		int oldInlineTagStart= this.inlineTagStart;
 		this.inlineTagStarted = true;
 		this.inlineTagStart = previousPosition;
 		this.tagValue = TAG_LINK_VALUE;
+		this.parsingMarkdownLink = true;
 		int indexBkup = this.index;
 		if (refFlag)
 			valid = parseURLReference(this.scanner.startPosition - 1, false);
 		else
 			valid = parseReference(true);
+
+		// Reset flag immediately after parsing is complete to prevent state leakage to the rest of the comment
+		this.parsingMarkdownLink = false;
 		this.index = indexBkup;
 		// This creates a two level structure. The @link tag is added to
 		// another tag element, which gets added to the astStack
@@ -804,8 +816,8 @@ class DocCommentParser extends AbstractCommentParser {
 			previousTag.fragments().add(0, text);
 		}
 		this.tagValue = NO_TAG_VALUE;
-		this.inlineTagStarted = false;
-		this.inlineTagStart = -1;
+		this.inlineTagStarted = oldInlineTagStarted;
+		this.inlineTagStart = oldInlineTagStarted ? oldInlineTagStart : -1;
 		this.scanner.eofPosition = eofBkup;
 		return valid;
 	}
@@ -947,7 +959,7 @@ class DocCommentParser extends AbstractCommentParser {
 								valid = false;
 							} else {
 								this.tagValue = TAG_SNIPPET_VALUE;
-								valid = parseSnippet();
+								valid = this.markdown ? parseSnippetForMarkdown() : parseSnippet();
 							}
 						} else {
 							this.tagValue = TAG_OTHERS_VALUE;
@@ -1105,7 +1117,7 @@ class DocCommentParser extends AbstractCommentParser {
 		TagElement seeTag = this.ast.newTagElement();
 		ASTNode node = (ASTNode) statement;
 		seeTag.fragments().add(node);
-		int end = node.getStartPosition()+node.getLength()-1;
+		int end = node.getStartPosition()+node.getLength();
 		if (this.inlineTagStarted) {
 			seeTag.setSourceRange(this.inlineTagStart, end-this.inlineTagStart+1);
 			switch (this.tagValue) {
@@ -1133,13 +1145,14 @@ class DocCommentParser extends AbstractCommentParser {
 				if (lastNode instanceof TagElement lastTag && lastTag.getTagName().equals(TagElement.TAG_RETURN)) {
 					previousTag= lastTag;
 					previousStart= lastTag.getStartPosition();
+
 				}
 			}
 			previousTag.fragments().add(seeTag);
 			previousTag.setSourceRange(previousStart, end-previousStart+1);
 		} else {
 			seeTag.setTagName(TagElement.TAG_SEE);
-			seeTag.setSourceRange(this.tagSourceStart, end-this.tagSourceStart+1);
+			seeTag.setSourceRange(this.tagSourceStart, end-this.tagSourceStart);
 			pushOnAstStack(seeTag, true);
 		}
 		return true;
@@ -1183,6 +1196,15 @@ class DocCommentParser extends AbstractCommentParser {
 					previousStart = previousTag.getStartPosition();
 				}
 			}
+		} else {
+			if (TagElement.TAG_RETURN.equals(previousTag.getTagName())
+					&& this.source[previousStart] == '{') {
+				// previous tag is a completed inline return tag so don't add text to it
+				previousTag = this.ast.newTagElement();
+				previousTag.setSourceRange(start, end-start);
+				previousStart= start;
+				pushOnAstStack(previousTag, true);
+			}
 		}
 
 		// Add the text
@@ -1193,10 +1215,14 @@ class DocCommentParser extends AbstractCommentParser {
 
 	@Override
 	protected void pushSnippetText(char[] text, int start, int end, boolean addNewLine, Object snippetTag) {
-		pushSnippetText(text, start, end, addNewLine, snippetTag, false);
+		pushSnippetText(text, start, end, addNewLine, snippetTag, false, this.markdown);
 	}
 
 	private void pushSnippetText(char[] text, int start, int end, boolean addNewLine, Object snippetTag, boolean isExternalSnippet) {
+		pushSnippetText(text, start, end, addNewLine, snippetTag, isExternalSnippet, false);
+	}
+
+	private void pushSnippetText(char[] text, int start, int end, boolean addNewLine, Object snippetTag, boolean isExternalSnippet, boolean isMarkdown) {
 		// Create text element
 		String textToBeAdded= new String( text, start, end-start).stripTrailing();
 		AbstractTextElement textElem= null;
@@ -1212,10 +1238,15 @@ class DocCommentParser extends AbstractCommentParser {
 			if (addNewLine) {
 				textToBeAdded += System.lineSeparator();
 			}
-		} else if (isExternalSnippet){
+		} else if (isExternalSnippet || isMarkdown) {
 			if (addNewLine) {
 				textToBeAdded += System.lineSeparator();
 			}
+		}
+		// Strip Javadoc line-leader * from embedded newlines (e.g. inside text blocks """...""")
+		// Only for inline Javadoc snippets: external and Markdown snippets do not have Javadoc * prefixes
+		if (!isExternalSnippet && !isMarkdown) {
+			textToBeAdded = textToBeAdded.replaceAll("(\\r\\n?|\\n)[^\\S\\r\\n]*\\*", "$1"); //$NON-NLS-1$ //$NON-NLS-2$
 		}
 		textElem.setText(textToBeAdded);
 		textElem.setSourceRange(start, end-start);
@@ -1393,30 +1424,6 @@ class DocCommentParser extends AbstractCommentParser {
 		}
 	}
 
-	@Override
-	protected void addFragmentToInlineReturn() {
-		TagElement currTag= (TagElement) this.astStack[this.astPtr];
-		List fragments= currTag.fragments();
-		int size= fragments.size();
-		if (size > 1) {
-			ASTNode lastNode= (ASTNode) fragments.get(size - 1);
-			if (lastNode instanceof TagElement lastTag) {
-				if (!lastTag.getTagName().equals(TagElement.TAG_RETURN)) {
-					ASTNode secondLastNode= (ASTNode) fragments.get(size - 2);
-					if (secondLastNode instanceof TagElement prevTag && prevTag.getTagName().equals(TagElement.TAG_RETURN)) {
-						fragments.remove(size - 1);
-						prevTag.fragments().add(lastNode);
-						this.inlineTagStart= prevTag.getStartPosition();
-						this.inlineTagStarted= true;
-						prevTag.setSourceRange(prevTag.getStartPosition(), lastNode.getStartPosition() + lastNode.getLength() - prevTag.getStartPosition());
-					}
-				} else {
-					this.inlineReturn= false;
-					this.inlineReturnOpenBraces= 0;
-				}
-			}
-		}
-	}
 	/*
 	 * Add stored tag elements to associated comment.
 	 */

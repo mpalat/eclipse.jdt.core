@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2016, 2025 IBM Corporation.
+ * Copyright (c) 2016, 2026 IBM Corporation.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -28,6 +28,7 @@ import org.eclipse.jdt.internal.compiler.lookup.ProblemReferenceBinding;
  * Test class originally capturing issues specific to Java9, but meanwhile also just a continuation
  * of GenericsRegressionTest_1_8.
  */
+@RunJavac
 public class GenericsRegressionTest_9 extends AbstractRegressionTest9 {
 
 static {
@@ -78,19 +79,6 @@ public void testGH5193ProblemBindingCannotInferDiamondConstructor() {
 
 	assertNull(AllocationExpression.inferDiamondConstructor(null, null, missingType, Binding.NO_TYPES));
 }
-
-// ========= OPT-IN to run.javac mode: ===========
-@Override
-protected void setUp() throws Exception {
-	this.runJavacOptIn = true;
-	super.setUp();
-}
-@Override
-protected void tearDown() throws Exception {
-	super.tearDown();
-	this.runJavacOptIn = false; // do it last, so super can still clean up
-}
-// =================================================
 
 // vanilla test case
 public void testBug488663_001() {
@@ -2542,6 +2530,356 @@ public void testGH5219() {
 			}
 			"""},
 			"");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5214
+public void testIssue5214() {
+	runNegativeTest(new String[] {"X.java",
+			"""
+			import java.util.List;
+			import java.util.function.Function;
+			import java.util.stream.Stream;
+
+			public class X {
+
+			    static class Parent<T> {}
+
+			    static class Child<T> extends Parent<T> {}
+
+			    interface A {}
+
+			    private static Stream<Child<A>> streamRelevant(List<Parent<A>> items) {
+			    	return items.stream()
+			                .<Child<A>>map(Child.class::cast) // <R> Stream<R> map(Function<? super T, ? extends R> mapper);
+			                .filter(X::isRelevant);
+			    }
+
+			    private static boolean isRelevant(Child<A> item) {
+			        return true;
+			    }
+			}
+			"""},
+			"----------\n"
+			+ "1. WARNING in X.java (at line 14)\n"
+			+ "	return items.stream()\n"
+			+ "                .<Child<A>>map(Child.class::cast) // <R> Stream<R> map(Function<? super T, ? extends R> mapper);\n"
+			+ "	       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n"
+			+ "Type safety: Unchecked invocation map(Function<? super X.Parent<X.A>,? extends X.Child<X.A>>) of the generic method map(Function<? super T,? extends R>) of type Stream<X.Parent<X.A>>\n"
+			+ "----------\n"
+			+ "2. ERROR in X.java (at line 16)\n"
+			+ "	.filter(X::isRelevant);\n"
+			+ "	 ^^^^^^\n"
+			+ "The method filter(Predicate) in the type Stream is not applicable for the arguments (X::isRelevant)\n"
+			+ "----------\n"
+			+ "3. ERROR in X.java (at line 16)\n"
+			+ "	.filter(X::isRelevant);\n"
+			+ "	        ^^^^^^^^^^^^^\n"
+			+ "The type X does not define isRelevant(Object) that is applicable here\n"
+			+ "----------\n"
+			+ "4. WARNING in X.java (at line 19)\n"
+			+ "	private static boolean isRelevant(Child<A> item) {\n"
+			+ "	                       ^^^^^^^^^^^^^^^^^^^^^^^^^\n"
+			+ "The method isRelevant(X.Child<X.A>) from the type X is never used locally\n"
+			+ "----------\n");
+}
+public void testIssue5426() {
+	runConformTest(new String[] {
+		"HasFooBarLists.java",
+		"""
+		import java.util.List;
+		import java.util.Optional;
+
+		public class HasFooBarLists<E> {
+			public HasFooBarLists() {
+				List.			 of(getFooList().get(0), getBarList().get(0)); // problematic
+				List.<Optional<?>>of(getFooList().get(0), getBarList().get(0)); // works fine
+			}
+
+			public List<? extends Optional<? super E>> getFooList() { return null; };
+			public List<? extends Optional<?>> getBarList() { return null; };
+		}
+		"""
+	});
+}
+public void testIssue5564() {
+	// ivars with only ivar bounds must not be resolved too early (cf. rankIVar())
+	runConformTest(new String[] {
+		"X.java",
+		"""
+		import java.util.List;
+		import java.util.Map;
+		import java.util.function.Function;
+		import java.util.function.Supplier;
+
+		interface Publisher<T> {}
+
+		abstract class Mono<T> implements Publisher<T> {
+			static <T> Mono<T> just(T t) { return null; }
+			static <T> Mono<T> error(Throwable e) { return null; }
+			static <T> Mono<T> defer(Supplier<? extends Mono<? extends T>> supplier) { return null; }
+			abstract <R> Mono<R> flatMap(Function<? super T, ? extends Mono<? extends R>> mapper);
+			abstract <R> Mono<R> map(Function<? super T, ? extends R> mapper);
+		}
+
+		abstract class Flux<T> implements Publisher<T> {
+			static <T> Flux<T> fromIterable(Iterable<? extends T> it) { return null; }
+			static <T> Flux<T> just(T t) { return null; }
+			static <T> Flux<T> error(Throwable e) { return null; }
+			static <T> Flux<T> defer(Supplier<? extends Publisher<T>> supplier) { return null; }
+			abstract <V> Flux<V> concatMap(Function<? super T, ? extends Publisher<? extends V>> mapper);
+			abstract <K, V> Mono<Map<K, V>> collectMap(Function<? super T, ? extends K> k, Function<? super T, ? extends V> v);
+		}
+
+		public class X {
+			Mono<Integer> testMono(String value, boolean flag) {
+				return Mono.just(value).flatMap(v -> {
+					if (flag)
+						return Mono.just(v);
+					else
+						return Mono.defer(() -> Mono.error(new RuntimeException()));
+				}).map(String::length);
+			}
+			Mono<Map<String, String>> testFlux(List<String> items) {
+				return Flux.fromIterable(items).concatMap(item -> {
+					try {
+						return Flux.just(item);
+					} catch (RuntimeException e) {
+						return Flux.defer(() -> Flux.error(e));
+					}
+				}).collectMap(s -> s, s -> s);
+			}
+		}
+		"""
+	});
+}
+public void testIssue5564_variants() {
+	// shapes found by comparing ECJ with javac on generated Reactor-like code:
+	// nested generic calls returned from lambdas, with the result used by a chained call
+	runConformTest(new String[] {
+		"X.java",
+		"""
+		import java.util.*;
+		import java.util.function.*;
+		interface Pub<T> {}
+		abstract class Mono<T> implements Pub<T> {
+			static <T> Mono<T> just(T t) { return null; }
+			static <T> Mono<T> error(Throwable e) { return null; }
+			static <T> Mono<T> empty() { return null; }
+			static <T> Mono<T> defer(Supplier<? extends Mono<? extends T>> s) { return null; }
+			static <T> Mono<T> fromSupplier(Supplier<? extends T> s) { return null; }
+			abstract <R> Mono<R> map(Function<? super T, ? extends R> f);
+			abstract <R> Mono<R> flatMap(Function<? super T, ? extends Mono<? extends R>> f);
+			abstract Mono<T> onErrorResume(Function<? super Throwable, ? extends Mono<? extends T>> f);
+			abstract Mono<T> switchIfEmpty(Mono<? extends T> alt);
+			abstract <R> Mono<R> then(Mono<R> next);
+			abstract <R> Mono<R> transform(Function<? super Mono<T>, ? extends Pub<R>> f);
+			abstract Mono<T> doOnNext(Consumer<? super T> c);
+			abstract <R> Mono<R> cast(Class<R> c);
+			abstract Mono<List<T>> collectList();
+		}
+		abstract class Flux<T> implements Pub<T> {
+			static <T> Flux<T> just(T t) { return null; }
+			static <T> Flux<T> error(Throwable e) { return null; }
+			static <T> Flux<T> defer(Supplier<? extends Pub<T>> s) { return null; }
+			static <T> Flux<T> fromIterable(Iterable<? extends T> it) { return null; }
+			abstract <V> Flux<V> concatMap(Function<? super T, ? extends Pub<? extends V>> f);
+			abstract <R> Flux<R> map(Function<? super T, ? extends R> f);
+			abstract <K, V> Mono<Map<K, V>> collectMap(Function<? super T, ? extends K> k, Function<? super T, ? extends V> v);
+			abstract Mono<List<T>> collectList();
+		}
+
+		public class X {
+			void t0() { Mono<Integer> r = Mono.just("a").flatMap(v1 -> { try { return Mono.just("a"); } catch (RuntimeException v2) { return Mono.defer(() -> Mono.error(v2)); } }).map(String::length); }
+			void t1() { Mono<List<Integer>> r = Flux.just(1).concatMap(v3 -> { try { return Flux.just(1); } catch (RuntimeException v4) { return Flux.defer(() -> Flux.error(v4)); } }).collectList(); }
+			void t2() { Mono<Integer> r = Mono.just(1).flatMap(v5 -> { try { return Mono.fromSupplier(() -> "a"); } catch (RuntimeException v6) { return Mono.defer(() -> Mono.error(v6)); } }).map(String::length); }
+			void t3(boolean b) { Mono<Double> r = Mono.just("a").flatMap(v7 -> { if (b) return Mono.defer(() -> Mono.error(new RuntimeException())); else return Mono.defer(() -> Mono.<Integer>empty()); }).map(Integer::doubleValue); }
+			void t4() { Mono<Integer> r = Mono.defer(() -> Mono.<String>empty().flatMap(v8 -> { try { return Mono.<Integer>empty(); } catch (RuntimeException v9) { return Mono.defer(() -> Mono.error(v9)); } }).doOnNext(v10 -> {})); }
+			void t5() { Mono<Integer> r = Mono.<Integer>empty().switchIfEmpty(Mono.just(1)).flatMap(v11 -> { try { return Mono.just("a"); } catch (RuntimeException v12) { return Mono.defer(() -> Mono.error(v12)); } }).map(String::length); }
+			void t6() { Mono<Double> r = Mono.just(1).flatMap(v13 -> { try { return Mono.just(1); } catch (RuntimeException v14) { return Mono.defer(() -> Mono.error(v14)); } }).onErrorResume(v15 -> Mono.fromSupplier(() -> 1)).map(Integer::doubleValue); }
+		}
+
+		"""
+	});
+}
+public void testIssue5567() {
+	long start = System.currentTimeMillis();
+	runConformTest(new String[] {
+		"NestedFlatMapDepth8.java",
+		"""
+		import java.util.function.Function;
+
+		public class NestedFlatMapDepth8 {
+
+			interface Traversable<T> extends Iterable<T> {
+				<U> Traversable<U> map(Function<? super T, ? extends U> mapper);
+				<U> Traversable<U> flatMap(Function<? super T, ? extends Iterable<? extends U>> mapper);
+			}
+
+			interface Seq<T> extends Traversable<T> {
+				<U> Seq<U> map(Function<? super T, ? extends U> mapper);
+				@Override
+				<U> Seq<U> flatMap(Function<? super T, ? extends Iterable<? extends U>> mapper);
+			}
+
+			interface LinearSeq<T> extends Seq<T> {
+				<U> LinearSeq<U> map(Function<? super T, ? extends U> mapper);
+				@Override
+				<U> LinearSeq<U> flatMap(Function<? super T, ? extends Iterable<? extends U>> mapper);
+			}
+
+			interface Box<T> extends LinearSeq<T> {
+				<U> Box<U> map(Function<? super T, ? extends U> mapper);
+				@Override
+				<U> Box<U> flatMap(Function<? super T, ? extends Iterable<? extends U>> mapper);
+			}
+
+			interface Function8<T1, T2, T3, T4, T5, T6, T7, T8, R> {
+				R apply(T1 t1, T2 t2, T3 t3, T4 t4, T5 t5, T6 t6, T7 t7, T8 t8);
+			}
+
+			static <T1, T2, T3, T4, T5, T6, T7, T8, R> Box<R> combine(Box<T1> ts1, Box<T2> ts2, Box<T3> ts3, Box<T4> ts4, Box<T5> ts5, Box<T6> ts6, Box<T7> ts7, Box<T8> ts8, Function8<T1, T2, T3, T4, T5, T6, T7, T8, R> f) {
+				return
+					ts1.flatMap(t1 ->
+					ts2.flatMap(t2 ->
+					ts3.flatMap(t3 ->
+					ts4.flatMap(t4 ->
+					ts5.flatMap(t5 ->
+					ts6.flatMap(t6 ->
+					ts7.flatMap(t7 ->
+					ts8.map(t8 -> f.apply(t1, t2, t3, t4, t5, t6, t7, t8)))))))));
+			}
+		}
+		"""
+	});
+	assertTrue("Test should take less than a second, certainly not a minute", System.currentTimeMillis() < (start + 60000));
+}
+public void testIssue4866() {
+	runNegativeTest(new String[] {
+			"X.java",
+			"""
+			import java.util.function.Function;
+			interface C<A> { }
+			interface S<T> {
+				<A> A m1(C<A> c);
+			}
+			public abstract class X {
+				void foo2(S<String> s) {
+					s.m1(m2(String::toUpperCase, xyz -> "NODATA"));
+				}
+				public abstract <T, K, U>
+					C<?> m2(Function<? super T, ? extends K> keyMapper,
+							Function<? super T, ? extends U> valueMapper);
+			}
+			"""
+		},
+		"""
+		----------
+		1. ERROR in X.java (at line 8)
+			s.m1(m2(String::toUpperCase, xyz -> "NODATA"));
+			     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+		Cannot infer type argument(s) for <T, K, U> m2(Function<? super T,? extends K>, Function<? super T,? extends U>)
+		----------
+		2. ERROR in X.java (at line 8)
+			s.m1(m2(String::toUpperCase, xyz -> "NODATA"));
+			        ^^^^^^^^^^^^^^^^^^^
+		The type String does not define toUpperCase(Object) that is applicable here
+		----------
+		""");
+}
+public void testNonPolyGenericCallAsArgument() {
+	runConformTest(new String[] {
+		"X.java",
+		"""
+		import java.util.function.Function;
+		public class X {
+			// return type does not mention T => call is NOT a poly expression
+			static <T> String inner(Function<? super T, String> f) { return ":x-"+f.apply(null); }
+			static <U> U outer(U u) { System.out.print(u); return u; }
+			public static void main(String... args) {
+				String s = outer(inner(t -> "a"));
+				outer(inner(String::valueOf));
+			}
+		}
+		"""
+	}, ":x-a:x-null");
+}
+
+public void testIssue4866_followup() {
+	runNegativeTest(new String[] {
+		"X.java",
+		"""
+		import java.util.List;
+
+		public class X {
+		    static <T extends List<String>> String inner(T value) {
+		        return "";
+		    }
+
+		    static <U> U outer(U value) {
+		        return value;
+		    }
+
+		    @SuppressWarnings("rawtypes")
+		    static void test(List raw) {
+		        String s = outer(inner(raw));
+		    }
+		}
+		"""
+	},
+	"----------\n" +
+	"1. WARNING in X.java (at line 14)\n" +
+	"	String s = outer(inner(raw));\n" +
+	"	                 ^^^^^^^^^^\n" +
+	"Type safety: Unchecked invocation inner(List) of the generic method inner(T) of type X\n" +
+	"----------\n");
+}
+
+public void testIssue5705() {
+	runConformTest(new String[] {
+		"R.java",
+		"""
+		import java.util.Comparator;
+		import java.util.List;
+		import java.util.Map;
+		import java.util.Optional;
+
+		public class R {
+			void a(Optional<String> o) {
+				use(o.orElseThrow(AssertionError::new));
+			}
+			void b(List<Map.Entry<String, Integer>> l) {
+				l.sort(Comparator.<Map.Entry<String, Integer>>comparingInt(Map.Entry::getValue).reversed()
+						.thenComparing(Map.Entry::getKey));
+			}
+			interface FailableConsumer<T, E extends Throwable> { void accept(T t) throws E; }
+			interface FailableRunnable<E extends Throwable> { void run() throws E; }
+			static <E extends Throwable> String now(FailableRunnable<E> r) throws E { return null; }
+			static <E extends Throwable> void c(FailableConsumer<String, E> consumer) throws E {
+				use(now(() -> consumer.accept("")));
+			}
+			static void use(String s) { }
+		}
+		"""
+	});
+}
+public void testGH1591() {
+	runConformTest(new String[] {
+		"Outer.java",
+		"""
+		import java.io.Serializable;
+		import java.util.List;
+		import java.util.function.Supplier;
+
+		public class Outer {
+			public void test() {
+				Supplier<? extends List<? extends Serializable>> supplier = () -> null;
+				error(supplier.get(), "");
+			}
+
+			public <T, V extends Serializable> void error(List<V> v2, T t) {}
+
+			}
+		"""
+	});
 }
 public static Class<GenericsRegressionTest_9> testClass() {
 	return GenericsRegressionTest_9.class;

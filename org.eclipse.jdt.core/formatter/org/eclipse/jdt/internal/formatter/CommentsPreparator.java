@@ -1475,7 +1475,8 @@ public class CommentsPreparator extends ASTVisitor {
 		structure.add(first);
 
 		int positionLimit = isMarkdown ? commentToken.originalEnd + 1: commentToken.originalEnd - 1;
-		while (positionLimit - 1 > firstTokenEnd && this.tm.charAt(positionLimit - 1) == markerChar)
+		// a markdown comment has no closing marker: a trailing '/' is text
+		while (!isMarkdown && positionLimit - 1 > firstTokenEnd && this.tm.charAt(positionLimit - 1) == markerChar)
 			positionLimit--;
 
 		int position = firstTokenEnd + 1;
@@ -1512,7 +1513,7 @@ public class CommentsPreparator extends ASTVisitor {
 						if (lineBreaks > 0) {
 							if (cleanBlankLines && !isMarkdown)
 								lineBreaks = 1;
-							if (lineBreaks > 1 || (!this.options.join_lines_in_comments && !isMarkdown))
+							if (lineBreaks > 1 || !this.options.join_lines_in_comments)
 								outputToken.putLineBreaksBefore(lineBreaks);
 						}
 						if (this.tm.charAt(tokenStart) == '@') {

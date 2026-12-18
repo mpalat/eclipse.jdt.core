@@ -5578,4 +5578,116 @@ public class StackMapAttributeTest extends AbstractRegressionTest {
 			},
 			"pkg.Derived2");
 	}
+
+	// https://bugs.eclipse.org/bugs/show_bug.cgi?id=5478
+	// Regression test for VerifyError "Inconsistent stackmap frames" for !(x && false)
+	public void testIssue5478_minimal() {
+		this.runConformTest(
+			new String[] {
+				"X.java",
+				"public class X {\n" +
+				"    public static void main(String[] args) {\n" +
+				"        boolean b = args.length == 0;\n" +
+				"        take2(\"x\", !(b && false));\n" +
+				"    }\n" +
+				"    static void take2(Object o, boolean v) { System.out.println(v); }\n" +
+				"}",
+			},
+			"true");
+	}
+	// https://bugs.eclipse.org/bugs/show_bug.cgi?id=5478
+	// Regression test for VerifyError "Inconsistent stackmap frames" for !(x && false)
+	public void testIssue5478_full() {
+		this.runConformTest(
+			new String[] {
+				"Repro.java",
+				"public class Repro {\n" +
+				"    static void take1(boolean v) {}\n" +
+				"    static void take2(Object o, boolean v) {}\n" +
+				"    \n" +
+				"    static class Obj {\n" +
+				"        public void set(Boolean b) {}\n" +
+				"    }\n" +
+				"    \n" +
+				"    public static void main(String[] args) {\n" +
+				"        boolean b = args.length == 0;\n" +
+				"        \n" +
+				"        take2(\"x\", !(b && false));\n" +
+				"        System.out.println(\"variant1:pass\");\n" +
+				"        \n" +
+				"        take2(\"x\", !(false && b));\n" +
+				"        System.out.println(\"variant2:pass\");\n" +
+				"        \n" +
+				"        Obj obj = new Obj();\n" +
+				"        obj.set(Boolean.valueOf(!(b && false)));\n" +
+				"        System.out.println(\"variant3:pass\");\n" +
+				"        \n" +
+				"        take1(!(b && false));\n" +
+				"        System.out.println(\"variant4:pass\");\n" +
+				"        \n" +
+				"        take2(\"x\", b && false);\n" +
+				"        System.out.println(\"variant5:pass\");\n" +
+				"        \n" +
+				"        take2(\"x\", !(b && true));\n" +
+				"        System.out.println(\"variant6:pass\");\n" +
+				"        \n" +
+				"        take2(\"x\", !(b || true));\n" +
+				"        System.out.println(\"variant7:pass\");\n" +
+				"        \n" +
+				"        boolean r = !(b && false);\n" +
+				"        take1(r);\n" +
+				"        System.out.println(\"variant8:pass\");\n" +
+				"    }\n" +
+				"}",
+			},
+			"variant1:pass\n" +
+			"variant2:pass\n" +
+			"variant3:pass\n" +
+			"variant4:pass\n" +
+			"variant5:pass\n" +
+			"variant6:pass\n" +
+			"variant7:pass\n" +
+			"variant8:pass");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5789
+	// ECJ emits invalid StackMapTable for ternary returning a nested class when package and enclosing class have the same name
+	public void testIssue5789() {
+		this.runConformTest(
+			new String[] {
+				"Repro/Repro.java",
+				"""
+				package Repro;
+				public class Repro {
+				    private static class Tuple {
+				        Tuple(int x, int y) {}
+				    }
+				    private static Tuple choose(boolean first) {
+				        return first ? new Tuple(1, 2) : new Tuple(3, 4);
+				    }
+				    private static Tuple[] arr(boolean first) {
+				        return first ? new Tuple[1] : new Tuple[2];
+				    }
+				    private static Tuple[][] arr2(boolean first) {
+				        return first ? new Tuple[1][1] : new Tuple[2][2];
+				    }
+				    private static Tuple cast(boolean first, Object o) {
+				        return first ? (Tuple) o : null;
+				    }
+				    public static void main(String[] args) {
+				        Tuple t1 = choose(true);
+				        Tuple t2 = choose(false);
+				        System.out.println(arr(true).length + " " + arr(false).length);
+				        System.out.println(arr2(true).length + " " + arr2(false)[1].length);
+				        System.out.println((cast(true, t1) == t1) + " " + (cast(false, t2) == null));
+				        System.out.println("OK");
+				    }
+				}
+				""",
+			},
+			"1 2\n" +
+			"1 2\n" +
+			"true true\n" +
+			"OK");
+	}
 }

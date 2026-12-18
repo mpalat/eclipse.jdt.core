@@ -19,6 +19,7 @@ import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.JavaModelException;
+import org.eclipse.jdt.internal.codeassist.CompletionEngine;
 
 public class CompletionTests16 extends AbstractJavaModelCompletionTests {
 
@@ -38,6 +39,13 @@ public class CompletionTests16 extends AbstractJavaModelCompletionTests {
 		}
 		COMPLETION_PROJECT.setOption(JavaCore.COMPILER_PB_ENABLE_PREVIEW_FEATURES, JavaCore.ENABLED);
 		super.setUpSuite();
+		CompletionEngine.DEBUG = true;
+	}
+
+	@Override
+	public void tearDownSuite() throws Exception {
+		CompletionEngine.DEBUG = false;
+		super.tearDownSuite();
 	}
 
 	public static Test suite() {
@@ -1394,6 +1402,27 @@ public class CompletionTests16 extends AbstractJavaModelCompletionTests {
 				"Person[TYPE_REF]{Person, , LPerson;, null, null, null, null, [43, 46], "
 						+ (R_DEFAULT + R_RESOLVED + R_INTERESTING + R_CASE + R_UNQUALIFIED + R_NON_RESTRICTED) + "}",
 				requestor.getResults());
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3278
+	// ClassCastException during content assist on annotation '@' inside a record parameter list declared within a class
+	public void testIssue3278_CompletionOnAnnotationInRecordInsideClass() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.workingCopies[0] = getWorkingCopy(
+				"/Completion/src/Outer.java",
+				"""
+				public class Outer {
+					record Inner(@SuppressW String name) {}
+				}
+				""");
+		CompletionTestsRequestor2 requestor = new CompletionTestsRequestor2(true);
+		requestor.allowAllRequiredProposals();
+		String str = this.workingCopies[0].getSource();
+		String completeBehind = "@SuppressW";
+		int cursorLocation = str.lastIndexOf(completeBehind) + completeBehind.length();
+		this.workingCopies[0].codeComplete(cursorLocation, requestor, this.wcOwner);
+		// Verify no ClassCastException was thrown during completion (regression for issue #3278)
+		assertEquals("", requestor.getProblem());
 	}
 
 }

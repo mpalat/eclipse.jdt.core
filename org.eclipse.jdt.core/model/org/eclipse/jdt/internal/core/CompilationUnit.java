@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2021 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -1264,6 +1264,8 @@ public org.eclipse.jdt.core.dom.CompilationUnit makeConsistent(int astLevel, boo
 		}
 	} finally {
 		JavaModelManager.getJavaModelManager().abortOnMissingSource.remove();
+		// a working copy is found by the package that its structure declares
+		JavaModelManager.sourceEnvironmentChanged();
 	}
 }
 /**
@@ -1331,13 +1333,13 @@ protected IBuffer openBuffer(IProgressMonitor pm, IElementInfo info) throws Java
 				}
 			}
 
+			// listen to buffer changes before publishing it
+			buffer.addBufferChangedListener(this);
+
 			// add buffer to buffer cache
 			// note this may cause existing buffers to be removed from the buffer cache, but only primary compilation unit's buffer
 			// can be closed, thus no call to a client's IBuffer#close() can be done in this synchronized block.
 			bufManager.addBuffer(buffer);
-
-			// listen to buffer changes
-			buffer.addBufferChangedListener(this);
 		}
 	}
 	if(existingBuffer != null) {

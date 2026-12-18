@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2025 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -692,14 +692,11 @@ class ASTConverter {
 				methodHeaderEnd = parameter.getStartPosition() + parameter.getLength();
 			}
 		}
-		org.eclipse.jdt.internal.compiler.ast.ExplicitConstructorCall explicitConstructorCall = null;
 		if (isConstructor) {
 			if (isInterface) {
 				// interface cannot have a constructor
 				methodDecl.setFlags(methodDecl.getFlags() | ASTNode.MALFORMED);
 			}
-			org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration constructorDeclaration = (org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration) methodDeclaration;
-			explicitConstructorCall = constructorDeclaration.constructorCall;
 			switch(this.ast.apiLevel) {
 				case AST.JLS2_INTERNAL :
 					// set the return type to VOID
@@ -761,19 +758,18 @@ class ASTConverter {
 				block.setSourceRange(start, closingPosition - start + 1);
 				methodDecl.setBody(block);
 			}
-			if (block != null && (statements != null || explicitConstructorCall != null)) {
-				if (explicitConstructorCall != null && explicitConstructorCall.accessMode != org.eclipse.jdt.internal.compiler.ast.ExplicitConstructorCall.ImplicitSuper && explicitConstructorCall.firstStatement) {
-					block.statements().add(convert(explicitConstructorCall));
-				}
-				int statementsLength = statements == null ? 0 : statements.length;
+			if (block != null && statements != null) {
+				int statementsLength = statements.length;
 				for (int i = 0; i < statementsLength; i++) {
 					org.eclipse.jdt.internal.compiler.ast.Statement astStatement = statements[i];
 					if (astStatement instanceof org.eclipse.jdt.internal.compiler.ast.LocalDeclaration) {
 						checkAndAddMultipleLocalDeclaration(statements, i, block.statements());
 					} else {
-						final Statement statement = convert(astStatement);
-						if (statement != null) {
-							block.statements().add(statement);
+						if (!(astStatement instanceof ExplicitConstructorCall explicitConstructorCall) || explicitConstructorCall.accessMode != org.eclipse.jdt.internal.compiler.ast.ExplicitConstructorCall.ImplicitSuper) {
+							final Statement statement = convert(astStatement);
+							if (statement != null) {
+								block.statements().add(statement);
+							}
 						}
 					}
 				}
@@ -1536,7 +1532,7 @@ class ASTConverter {
 
 			org.eclipse.jdt.internal.compiler.ast.ModuleDeclaration mod = unit.moduleDeclaration;
 			if (mod != null) {
-				ASTNode declaration = convertToModuleDeclaration(mod);
+				ASTNode declaration = convert(mod);
 				if (declaration == null) {
 					compilationUnit.setFlags(compilationUnit.getFlags() | ASTNode.MALFORMED);
 				} else {
@@ -1555,10 +1551,7 @@ class ASTConverter {
 						if (type == null) {
 							compilationUnit.setFlags(compilationUnit.getFlags() | ASTNode.MALFORMED);
 						} else {
-							if (type instanceof ModuleDeclaration)
-								compilationUnit.setModule((ModuleDeclaration) type);
-							else
-								compilationUnit.types().add(type);
+							compilationUnit.types().add(type);
 						}
 					}
 				}
@@ -3878,7 +3871,7 @@ class ASTConverter {
 		end = end > declSourceEnd ? end : declSourceEnd;
 		return end;
 	}
-	public ModuleDeclaration convertToModuleDeclaration(org.eclipse.jdt.internal.compiler.ast.ModuleDeclaration moduleDeclaration) {
+	public ModuleDeclaration convert(org.eclipse.jdt.internal.compiler.ast.ModuleDeclaration moduleDeclaration) {
 		checkCanceled();
 		if (this.scanner.sourceLevel < ClassFileConstants.JDK9
 				|| this.ast.apiLevel < AST.JLS9_INTERNAL) return null;

@@ -32,15 +32,7 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -52,6 +44,7 @@ import org.eclipse.jdt.internal.compiler.ast.CaseStatement.LabelExpression;
 import org.eclipse.jdt.internal.compiler.ast.SwitchStatement.SingletonBootstrap;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.codegen.*;
+import org.eclipse.jdt.internal.compiler.codegen.OperandStack.Operand;
 import org.eclipse.jdt.internal.compiler.codegen.StackMapFrameCodeStream.ExceptionMarker;
 import org.eclipse.jdt.internal.compiler.impl.BooleanConstant;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
@@ -220,8 +213,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 					classFile.addProblemMethod(methodDecl, method, problemsCopy);
 				}
 			}
-			// add abstract methods
-			classFile.addDefaultAbstractMethods();
 		}
 
 		// propagate generation of (problem) member types
@@ -468,22 +459,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 		int constantPoolCount = this.constantPool.currentIndex;
 		this.header[this.constantPoolOffset++] = (byte) (constantPoolCount >> 8);
 		this.header[this.constantPoolOffset] = (byte) constantPoolCount;
-	}
-
-	/**
-	 * INTERNAL USE-ONLY
-	 * This methods generate all the default abstract method infos that correpond to
-	 * the abstract methods inherited from superinterfaces.
-	 */
-	public void addDefaultAbstractMethods() { // default abstract methods
-		MethodBinding[] defaultAbstractMethods =
-			this.referenceBinding.getDefaultAbstractMethods();
-		for (MethodBinding methodBinding : defaultAbstractMethods) {
-			generateMethodInfoHeader(methodBinding);
-			int methodAttributeOffset = this.contentsOffset;
-			int attributeNumber = generateMethodInfoAttributes(methodBinding);
-			completeMethodInfo(methodBinding, methodAttributeOffset, attributeNumber);
-		}
 	}
 
 	private int addFieldAttributes(FieldBinding fieldBinding, int fieldAttributeOffset) {
@@ -962,14 +937,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 		// default abstract methods
 		generateMissingAbstractMethods(this.referenceBinding.scope.referenceType().missingAbstractMethods, this.referenceBinding.scope.referenceCompilationUnit().compilationResult);
 
-		MethodBinding[] defaultAbstractMethods = this.referenceBinding.getDefaultAbstractMethods();
-		for (MethodBinding methodBinding : defaultAbstractMethods) {
-			generateMethodInfoHeader(methodBinding);
-			int methodAttributeOffset = this.contentsOffset;
-			int attributeNumber = generateMethodInfoAttributes(methodBinding);
-			completeMethodInfo(methodBinding, methodAttributeOffset, attributeNumber);
-		}
-
 		// add synthetic methods infos
 		int emittedSyntheticsCount = 0;
 		SyntheticMethodBinding deserializeLambdaMethod = null;
@@ -1053,28 +1020,67 @@ public class ClassFile implements TypeConstants, TypeIds {
 			}
 		}
 		if (deserializeLambdaMethod != null) {
-			int problemResetPC = 0;
-			this.codeStream.wideMode = false;
-			boolean restart = false;
-			do {
-				try {
-					problemResetPC = this.contentsOffset;
-					addSyntheticDeserializeLambda(deserializeLambdaMethod,this.referenceBinding.syntheticMethods());
-					restart = false;
-				} catch (AbortMethod e) {
-					// Restart code generation if possible ...
-					if (e.compilationResult == CodeStream.RESTART_IN_WIDE_MODE) {
-						// a branch target required a goto_w, restart code generation in wide mode.
-						this.contentsOffset = problemResetPC;
-						this.methodCount--;
-						this.codeStream.resetInWideMode(); // request wide mode
-						restart = true;
-					} else {
-						throw new AbortType(this.referenceBinding.scope.referenceContext.compilationResult, e.problem);
-					}
-				}
-			} while (restart);
+			SyntheticMethodBinding[] helpers = createDeserializeLambdaHelpers();
+			addSyntheticDeserializeLambda(deserializeLambdaMethod, helpers);
+			for (SyntheticMethodBinding helper : helpers) {
+				addSyntheticDeserializeLambdaHelper(helper);
+			}
 		}
+	}
+
+	/**
+	 * Creates the helpers called by $deserializeLambda$: one for each implementation method name, which deserializes
+	 * the serializable lambdas and method references with this name. When a method of the type already has the name and
+	 * the descriptor of a helper, the helper gets the first suffix $1, $2... that no method of the type and no other
+	 * helper has.
+	 */
+	private SyntheticMethodBinding[] createDeserializeLambdaHelpers() {
+		SyntheticMethodBinding[] syntheticMethods = this.referenceBinding.syntheticMethods();
+		Map<String, List<SyntheticMethodBinding>> serializableLambdas = new LinkedHashMap<>();
+		for (SyntheticMethodBinding syntheticMethod : syntheticMethods) {
+			if (syntheticMethod.lambda != null && syntheticMethod.lambda.isSerializable || syntheticMethod.serializableMethodRef != null) {
+				serializableLambdas.computeIfAbsent(new String(syntheticMethod.selector), name -> new ArrayList<>()).add(syntheticMethod);
+			}
+		}
+		SyntheticMethodBinding[] helpers = new SyntheticMethodBinding[serializableLambdas.size()];
+		Set<String> helperNames = new HashSet<>();
+		int index = 0;
+		for (List<SyntheticMethodBinding> lambdas : serializableLambdas.values()) {
+			SyntheticMethodBinding helper = new SyntheticMethodBinding(this.referenceBinding, lambdas.toArray(new SyntheticMethodBinding[lambdas.size()]));
+			helperNames.add(new String(helper.selector));
+			helpers[index++] = helper;
+		}
+		if (helpers.length == 0) {
+			return helpers;
+		}
+		// the methods of the class file with the name prefix and the descriptor of the helpers
+		char[] descriptor = helpers[0].signature();
+		Set<String> takenNames = new HashSet<>();
+		for (MethodBinding method : this.referenceBinding.methods()) {
+			if (CharOperation.prefixEquals(TypeConstants.DESERIALIZE_LAMBDA, method.selector) && CharOperation.equals(method.signature(), descriptor)) {
+				takenNames.add(new String(method.selector));
+			}
+		}
+		for (SyntheticMethodBinding method : syntheticMethods) {
+			// a serializable method reference is not a method of the class file
+			if (method.purpose != SyntheticMethodBinding.SerializableMethodReference
+					&& CharOperation.prefixEquals(TypeConstants.DESERIALIZE_LAMBDA, method.selector)
+					&& CharOperation.equals(method.signature(), descriptor)) {
+				takenNames.add(new String(method.selector));
+			}
+		}
+		for (SyntheticMethodBinding helper : helpers) {
+			String name = new String(helper.selector);
+			if (takenNames.contains(name)) {
+				String newName;
+				int suffix = 1;
+				do {
+					newName = name + '$' + suffix++;
+				} while (takenNames.contains(newName) || !helperNames.add(newName));
+				helper.selector = newName.toCharArray();
+			}
+		}
+		return helpers;
 	}
 
 	private void addSyntheticRecordCanonicalConstructor(TypeDeclaration typeDecl, SyntheticMethodBinding methodBinding) {
@@ -4410,32 +4416,69 @@ public class ClassFile implements TypeConstants, TypeIds {
 		this.contents[this.contentsOffset++] = (byte) descriptorIndex;
 	}
 
-	public void addSyntheticDeserializeLambda(SyntheticMethodBinding methodBinding, SyntheticMethodBinding[] syntheticMethodBindings ) {
-		generateMethodInfoHeader(methodBinding);
-		int methodAttributeOffset = this.contentsOffset;
-		// this will add exception attribute, synthetic attribute, deprecated attribute,...
-		int attributeNumber = generateMethodInfoAttributes(methodBinding);
-		// Code attribute
-		int codeAttributeOffset = this.contentsOffset;
-		attributeNumber++; // add code attribute
-		generateCodeAttributeHeader();
-		this.codeStream.reset(methodBinding, this);
-		this.codeStream.generateSyntheticBodyForDeserializeLambda(methodBinding, syntheticMethodBindings);
-		int code_length = this.codeStream.position;
-		if (code_length > 65535) {
-			this.referenceBinding.scope.problemReporter().bytecodeExceeds64KLimit(
-				methodBinding, this.referenceBinding.sourceStart(), this.referenceBinding.sourceEnd());
-		}
-		completeCodeAttributeForSyntheticMethod(
-			methodBinding,
-			codeAttributeOffset,
-			((SourceTypeBinding) methodBinding.declaringClass)
-				.scope
-				.referenceCompilationUnit()
-				.compilationResult
-				.getLineSeparatorPositions());
-		this.contents[methodAttributeOffset++] = (byte) (attributeNumber >> 8);
-		this.contents[methodAttributeOffset] = (byte) attributeNumber;
+	/**
+	 * Generates $deserializeLambda$, which calls the given helpers.
+	 */
+	public void addSyntheticDeserializeLambda(SyntheticMethodBinding methodBinding, SyntheticMethodBinding[] helpers) {
+		addSyntheticDeserializeLambdaMethod(methodBinding,
+				() -> this.codeStream.generateSyntheticBodyForDeserializeLambda(methodBinding, helpers));
+	}
+
+	/**
+	 * Generates a helper called by $deserializeLambda$, which deserializes the serializable lambdas and method references
+	 * of an implementation method name.
+	 */
+	public void addSyntheticDeserializeLambdaHelper(SyntheticMethodBinding methodBinding) {
+		addSyntheticDeserializeLambdaMethod(methodBinding,
+				() -> this.codeStream.generateSyntheticBodyForDeserializeLambdaHelper(methodBinding));
+	}
+
+	private void addSyntheticDeserializeLambdaMethod(SyntheticMethodBinding methodBinding, Runnable bodyGenerator) {
+		int problemResetPC = 0;
+		this.codeStream.wideMode = false;
+		boolean restart = false;
+		do {
+			try {
+				problemResetPC = this.contentsOffset;
+				generateMethodInfoHeader(methodBinding);
+				int methodAttributeOffset = this.contentsOffset;
+				// this will add exception attribute, synthetic attribute, deprecated attribute,...
+				int attributeNumber = generateMethodInfoAttributes(methodBinding);
+				// Code attribute
+				int codeAttributeOffset = this.contentsOffset;
+				attributeNumber++; // add code attribute
+				generateCodeAttributeHeader();
+				this.codeStream.reset(methodBinding, this);
+				bodyGenerator.run();
+				int code_length = this.codeStream.position;
+				if (code_length > 65535) {
+					this.referenceBinding.scope.problemReporter().bytecodeExceeds64KLimit(
+						methodBinding, this.referenceBinding.sourceStart(), this.referenceBinding.sourceEnd());
+				}
+				completeCodeAttributeForSyntheticMethod(
+					methodBinding,
+					codeAttributeOffset,
+					((SourceTypeBinding) methodBinding.declaringClass)
+						.scope
+						.referenceCompilationUnit()
+						.compilationResult
+						.getLineSeparatorPositions());
+				this.contents[methodAttributeOffset++] = (byte) (attributeNumber >> 8);
+				this.contents[methodAttributeOffset] = (byte) attributeNumber;
+				restart = false;
+			} catch (AbortMethod e) {
+				// Restart code generation if possible ...
+				if (e.compilationResult == CodeStream.RESTART_IN_WIDE_MODE) {
+					// a branch target required a goto_w, restart code generation in wide mode.
+					this.contentsOffset = problemResetPC;
+					this.methodCount--;
+					this.codeStream.resetInWideMode(); // request wide mode
+					restart = true;
+				} else {
+					throw new AbortType(this.referenceBinding.scope.referenceContext.compilationResult, e.problem);
+				}
+			}
+		} while (restart);
 	}
 
 	/**
@@ -5864,8 +5907,9 @@ public class ClassFile implements TypeConstants, TypeIds {
 					}
 				}
 			} else {
-				if (methodBinding instanceof SyntheticMethodBinding smb && smb.purpose == SyntheticMethodBinding.DeserializeLambda) {
-					// For the branching complexities in the generated $deserializeLambda$ we need the local variable
+				if (methodBinding instanceof SyntheticMethodBinding smb
+						&& (smb.purpose == SyntheticMethodBinding.DeserializeLambda || smb.purpose == SyntheticMethodBinding.DeserializeLambdaHelper)) {
+					// For the branching complexities in the generated $deserializeLambda$ and its helpers we need the local variable
 					LocalVariableBinding lvb = new LocalVariableBinding(" synthetic0".toCharArray(), this.referenceBinding.scope.getJavaLangInvokeSerializedLambda(), 0, true); //$NON-NLS-1$
 					lvb.resolvedPosition = 0;
 					this.codeStream.record(lvb);
@@ -6210,7 +6254,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 			} else {
 				// array of object types
 				char[] typeName = CharOperation.subarray(typeConstantPoolName, dimensions + 1, typeConstantPoolName.length - 1);
-				TypeBinding type = (TypeBinding) scope.getTypeOrPackage(CharOperation.splitOn('/', typeName));
+				TypeBinding type = getTypeFromConstantPoolName(scope, typeName);
 				if (!type.isValidBinding()) {
 					ProblemReferenceBinding problemReferenceBinding = (ProblemReferenceBinding) type;
 					if ((problemReferenceBinding.problemId() & ProblemReasons.InternalNameProvided) != 0
@@ -6231,7 +6275,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 			}
 		} else {
 			char[] typeName = checkcast ? typeConstantPoolName : CharOperation.subarray(typeConstantPoolName, 1, typeConstantPoolName.length - 1);
-			TypeBinding type = (TypeBinding) scope.getTypeOrPackage(CharOperation.splitOn('/', typeName));
+			TypeBinding type = getTypeFromConstantPoolName(scope, typeName);
 			if (!type.isValidBinding()) {
 				ProblemReferenceBinding problemReferenceBinding = (ProblemReferenceBinding) type;
 				if ((problemReferenceBinding.problemId() & ProblemReasons.InternalNameProvided) != 0
@@ -6252,6 +6296,15 @@ public class ClassFile implements TypeConstants, TypeIds {
 		}
 	}
 
+    private TypeBinding getTypeFromConstantPoolName(Scope scope, char[] typeConstantPoolName) {
+        char[][] compoundName = CharOperation.splitOn('/', typeConstantPoolName);
+        TypeBinding type = scope.environment().getType(compoundName, scope.module());
+        if (type != null && type.isValidBinding())
+			return type;
+        // Callers expect a ProblemReferenceBinding, so conjure up one by ...
+        return (TypeBinding) scope.getTypeOrPackage(compoundName); // ... calling this
+    }
+
 	private TypeBinding getNewTypeBinding(char[] typeConstantPoolName, Scope scope) {
 		char[] typeName = typeConstantPoolName;
 		if (this.innerClassesBindings != null && isLikelyLocalTypeName(typeName)) {
@@ -6262,7 +6315,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 					return binding;
 			}
 		}
-		TypeBinding type = (TypeBinding) scope.getTypeOrPackage(CharOperation.splitOn('/', typeName));
+		TypeBinding type = getTypeFromConstantPoolName(scope, typeName);
 		if (!type.isValidBinding()) {
 			ProblemReferenceBinding problemReferenceBinding = (ProblemReferenceBinding) type;
 			if ((problemReferenceBinding.problemId() & ProblemReasons.InternalNameProvided) != 0
@@ -6321,8 +6374,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 			} else {
 				// array of object types
 				char[] elementTypeClassName = CharOperation.subarray(typeConstantPoolName, dimensions + 1, typeConstantPoolName.length - 1);
-				TypeBinding type = (TypeBinding) scope.getTypeOrPackage(
-					CharOperation.splitOn('/', elementTypeClassName));
+				TypeBinding type = getTypeFromConstantPoolName(scope, elementTypeClassName);
 				if (!type.isValidBinding()) {
 					ProblemReferenceBinding problemReferenceBinding = (ProblemReferenceBinding) type;
 					if ((problemReferenceBinding.problemId() & ProblemReasons.InternalNameProvided) != 0
@@ -6342,8 +6394,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 				return scope.createArrayType(type, dimensions);
 			}
 		} else {
-			TypeBinding type = (TypeBinding) scope.getTypeOrPackage(
-				CharOperation.splitOn('/', typeConstantPoolName));
+			TypeBinding type = getTypeFromConstantPoolName(scope, typeConstantPoolName);
 			if (!type.isValidBinding()) {
 				ProblemReferenceBinding problemReferenceBinding = (ProblemReferenceBinding) type;
 				if ((problemReferenceBinding.problemId() & ProblemReasons.InternalNameProvided) != 0
@@ -6381,6 +6432,8 @@ public class ClassFile implements TypeConstants, TypeIds {
 		int index;
 		int[] constantPoolOffsets = this.constantPool.offsets;
 		byte[] poolContents = this.constantPool.poolContent;
+
+		Map<Integer, Stack<Operand>> backwardBranches = this.codeStream.getBackwardBranches();
 
 		// set initial values for frame positions
 		int indexInFramePositions = 0;
@@ -6439,6 +6492,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 				if (currentFrame == null) {
 					currentFrame = createNewFrame(currentPC, frame, isClinit, methodBinding);
 					add(frames, currentFrame, scope);
+					frame = currentFrame.duplicate();
 				} else {
 					frame = currentFrame.merge(frame.duplicate(), scope).duplicate();
 				}
@@ -7007,8 +7061,10 @@ public class ClassFile implements TypeConstants, TypeIds {
 					jumpPC = currentPC + i2At(bytecodes, 1, pc);
 					addRealJumpTarget(realJumpTarget, jumpPC, frames, createNewFrame(jumpPC, frame, isClinit, methodBinding), scope);
 					pc += 3;
-					addRealJumpTarget(realJumpTarget, pc - codeOffset);
-					frame.adoptStackShape = false;
+					int nextPC = pc - codeOffset;
+					addRealJumpTarget(realJumpTarget, nextPC);
+					if (frames.get(Integer.valueOf(nextPC)) != null || (backwardBranches != null && backwardBranches.get(nextPC) != null))
+						frame.adoptStackShape = false;
 					break;
 				case Opcodes.OPC_tableswitch:
 					frame.numberOfStackItems--;
@@ -7408,8 +7464,10 @@ public class ClassFile implements TypeConstants, TypeIds {
 					jumpPC =  currentPC + i4At(bytecodes, 1, pc);
 					addRealJumpTarget(realJumpTarget, jumpPC, frames, createNewFrame(jumpPC, frame, isClinit, methodBinding), scope);
 					pc += 5;
-					addRealJumpTarget(realJumpTarget, pc - codeOffset); // handle infinite loop
-					frame.adoptStackShape = false;
+					nextPC = pc - codeOffset;
+					addRealJumpTarget(realJumpTarget, nextPC); // handle infinite loop
+					if (frames.get(Integer.valueOf(nextPC)) != null || (backwardBranches != null && backwardBranches.get(nextPC) != null))
+						frame.adoptStackShape = false;
 					break;
 				default: // should not occur
 					if (this.codeStream.methodDeclaration != null) {
@@ -7449,6 +7507,22 @@ public class ClassFile implements TypeConstants, TypeIds {
 	private StackMapFrame createNewFrame(int currentPC, StackMapFrame frame, boolean isClinit, MethodBinding methodBinding) {
 		StackMapFrame newFrame = frame.duplicate();
 		newFrame.pc = currentPC;
+		if (!frame.adoptStackShape) {
+			Map<Integer, Stack<Operand>> backwardBranches = this.codeStream.getBackwardBranches();
+			if (backwardBranches != null) {
+				Stack<Operand> stack = backwardBranches.get(currentPC);
+				if (stack != null) {
+					for (Operand operand : stack) {
+						VerificationTypeInfo verificationTypeInfo = new VerificationTypeInfo(operand.getVerificationTag(), operand.type);
+						if (verificationTypeInfo.tag == VerificationTypeInfo.ITEM_UNINITIALIZED) {
+							verificationTypeInfo.offset = operand.getOffset();
+						}
+						newFrame.addStackItem(verificationTypeInfo);
+					}
+					newFrame.adoptStackShape = true;
+				}
+			}
+		}
 		// initialize locals
 		initializeLocals(isClinit ? true : methodBinding.isStatic(), currentPC, newFrame);
 		return newFrame;

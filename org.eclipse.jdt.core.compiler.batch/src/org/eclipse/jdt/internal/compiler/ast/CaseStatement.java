@@ -184,15 +184,19 @@ private Constant resolvePatternLabel(BlockScope scope, TypeBinding caseType, Typ
 	}
 
 	if (!caseType.isReifiable()) {
-		if (!pattern.isApplicable(selectorType, scope, pattern))
+		if (!pattern.isApplicable(selectorType, scope, pattern)) {
+			this.swich.caseElementsHaveErrors = true;
 			return Constant.NotAConstant;
+		}
 	} else if (caseType.isValidBinding()) { // already complained if invalid
 		if (pattern.findPrimitiveConversionRoute(caseType, selectorType, scope) == PrimitiveConversionRoute.NO_CONVERSION_ROUTE) {
 			if (caseType.isPrimitiveType() && !JavaFeature.PRIMITIVES_IN_PATTERNS.isSupported(scope.compilerOptions())) {
 				scope.problemReporter().unexpectedTypeinSwitchPattern(caseType, pattern);
+				this.swich.caseElementsHaveErrors = true;
 				return Constant.NotAConstant;
 			} else if (!pattern.checkCastTypesCompatibility(scope, caseType, selectorType, null, false)) {
 				scope.problemReporter().typeMismatchError(selectorType, caseType, pattern, null);
+				this.swich.caseElementsHaveErrors = true;
 				return Constant.NotAConstant;
 			}
 		} else {
@@ -327,8 +331,14 @@ public void generateCode(BlockScope currentScope, CodeStream codeStream) {
 	int pc = codeStream.position;
 	this.targetLabel.place();
 
-	if (this.constantExpressions.length > 0 && this.constantExpressions[0] instanceof Pattern pattern && (!pattern.isUnguarded() || pattern.containsPatternVariable(true))) {
+	/* If we reached `pc` via an indy typeswitch, we may still need additional "code" to be emitted for the CaseStatement itself.
+	   Such code may have duties such as binding pattern variables, ascertaining the guard expression evaluates to true and (if not
+	   restart the indy typeswitch at the right index) and for record patterns ensure the deconstruction is valid etc
+	*/
+	if (this.constantExpressions.length > 0 && this.constantExpressions[0] instanceof Pattern pattern &&
+				(!pattern.isUnguarded() || pattern.containsPatternVariable(true) || pattern.nestsPattern())) {
 
+		// Case statement calls for additional code generation. In fact we may be entirely in the wrong case!
 		BranchLabel patternMatchLabel = new BranchLabel(codeStream);
 		BranchLabel matchFailLabel = new BranchLabel(codeStream);
 
